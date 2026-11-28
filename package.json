@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/docker-compose",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Docker Compose stacks of leyyo: the servers its projects run and test against",
   "keywords": [
     "leyyo",
     "docker",
     "docker-compose",
+    "x-infra",
     "devops"
   ],
   "homepage": "https://github.com/leyyo-dev/docker-compose#readme",

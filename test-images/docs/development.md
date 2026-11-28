@@ -15,23 +15,26 @@ Then add it to the comment at the top of `compose.yaml`.
 
 ## Adding a service
 
-- Name the service and its `container_name` `ly-<name>` and its volume `ly-<name>-data` (with `name:`), give it the profile `<name>` and never a `depends_on`, so it can be left out and replaced by the dev environment's server.
-- Write the `host`, `container` and `web` comment above it, like the other services.
-- Read every user, password and port from `.env` with a default (`${NAME:-default}`); the password is `Fener77!!`.
-- List its keys in `.env.example` and in `docs/values.md`, and its address in the "Connecting a project" example of the README.
+- Take the server's entry of the global catalog (`~/projects/manage/docker/README.md`): its image and version, user, password and commands. When the server is missing there, it is added there first.
+- Name the service and its `container_name` `ly-<name>` (the catalog's `my-<name>`), its volumes `ly-<name>-data` or `ly-<name>-<part>` (with `name:`), give it the profile `<name>`, and no `depends_on` outside its own profile.
+- Host port: the catalog's host port + 30000. When the server announces its address to clients, tell it the host port.
+- User `yelmer`, password `Fener77!!` where they can be set.
+- Write the `host` (and `container`, `web`) comment above it, like the other services.
+- Add its row to the "Servers" table of the README and its "Env" block with the values a project needs; a one-time step goes into "One-time setup".
 
 ## Checking the file
 
 ```bash
-docker compose config -q
+docker compose config -q                 # npm run check
+docker compose --profile '*' config -q   # every service
 ```
 
 ## Memory
 
-The whole stack needs more than Docker Desktop's default memory: Couchbase's indexer alone grows to about 3 GB while it warms up the indexes of `leyyo` and `leyyo_test`, well past its 512 MB quota. With 8 GB the VM runs out and Couchbase restarts in a loop, its indexes stuck in `Warmup`. Give Docker 16 GB (Docker Desktop > Settings > Resources > Memory).
+The whole stack needs more than Docker Desktop's default memory: Couchbase's indexer alone grows to about 3 GB while it warms up the indexes of `leyyo` and `leyyo_test`, well past its 512 MB quota. With 8 GB the VM runs out and Couchbase restarts in a loop, its indexes stuck in `Warmup`. Give Docker 16 GB (Docker Desktop > Settings > Resources > Memory), and never start the whole stack at once: start only the profiles a project needs, and the heavy servers one at a time.
 
 ## Pinned images
 
 - MinIO runs `pgsty/minio`, a community fork. MinIO's own images (`minio/minio`, `quay.io/minio/minio`) can no longer be pulled, and its releases after 2025-04-22 dropped the console's user, group and policy management, which the fork keeps. Check that the console still has them before moving to a newer fork release.
-- OpenSearch is built from `opensearchproject/opensearch` with the `analysis-phonetic` plugin (search-mono's Soundex). After changing its version, rebuild it: `docker compose --profile opensearch up -d --build ly-opensearch`.
-- ClickHouse's native port is `9010` on the host, since MinIO has `9000`.
+- OpenSearch is built from `opensearchproject/opensearch` with the `analysis-phonetic` plugin (search-mono's Soundex) as `ly-opensearch:<version>`. After changing its version, rebuild it: `docker compose --profile opensearch up -d --build ly-opensearch`.
+- The other versions are the global catalog's; change them together with it.

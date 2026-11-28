@@ -1,0 +1,13 @@
+# The node config of ly-redis-cluster, mounted over the image's /redis-conf/redis-cluster.tmpl
+# (grokzen/redis-cluster fills ${PORT} and ${BIND_ADDRESS} per node). The image's own template
+# has "appendonly yes"; here AOF and RDB are off, so the nodes keep their data in memory only
+# and every start builds a fresh cluster (a Redis cache never relies on disk).
+bind ${BIND_ADDRESS}
+port ${PORT}
+cluster-enabled yes
+cluster-config-file nodes.conf
+cluster-node-timeout 5000
+appendonly no
+save ""
+dir /redis-data/${PORT}
+protected-mode no

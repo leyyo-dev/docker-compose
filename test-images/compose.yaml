@@ -1,87 +1,157 @@
-# Local test stack of leyyo: Couchbase, Redis, Kafka, MinIO, ClickHouse and OpenSearch, with
-# their web UIs.
+# Test containers of leyyo: every server a leyyo project runs or tests against, one service each.
 #
-# Every service has its own profile and no service depends on another, so any of them can be
-# left out and replaced by a server of the dev environment. A project that needs several
-# services can get a profile of its own on each of them (see docs/development.md), so one name
-# starts its set. The active profiles are set in `.env` (COMPOSE_PROFILES); see README.md.
+# The leyyo catalog is README.md next to this file: per server its image, user, password, ports
+# and the env values a project needs. Change both together.
 #
-# Every service, container and volume is named `ly-*`. The host ports are the same as those of
-# the `my-*` containers of the Docker catalog, so the two never run at the same time.
+# Names: every service, container, volume and image built here starts with `ly-`; the compose
+#   project is `ly`. Each service has a profile with its own name (`ly-postgres` -> `postgres`),
+#   so a project starts only what it needs: docker compose --profile postgres up -d
+# Ports: the host port is the port of the server's `my-*` container in the global catalog
+#   (~/projects/manage/docker/README.md) plus 30000 (`my-postgres` 5432 -> `ly-postgres` 35432),
+#   so `ly-*` and `my-*` containers run side by side. One exception: ly-weaviate's gRPC port,
+#   50051 + 30000 is past 65535, is 30051. A container port that the server announces to its
+#   clients (Kafka, Redpanda, the Redis cluster, FTP's passive ports, Couchbase, Neo4j) is told
+#   the new host port.
+# Users: `yelmer` / `Fener77!!` wherever they can be set; a server without authentication in the
+#   tests runs without it here too.
+# Data: named volumes `ly-<name>-data` (`ly-<name>-<part>` for several paths); a server that keeps
+#   its data in memory has none. Hand-written configs live in config/<name>/.
 #
-# Above each service: how to reach it, with the default ports and passwords.
-#   host:      from your machine (IDE, database client, a project started with npm)
-#   container: from another container of this stack
-#   web:       its web interface
+# Above each service: how to reach it from the host, and from another container of this stack.
 
 name: ly
 
 services:
-  # ---------------------------------------------------------------- data sources
+  # ================================================================ Couchbase
 
-  # host:      couchbase://localhost  Administrator / Fener77!!
+  # host:      couchbase://127.0.0.1:41210?network=external  yelmer / Fener77!!
   # container: couchbase://ly-couchbase
-  # web:       http://localhost:8091
+  # web:       http://localhost:38091
   ly-couchbase:
-    image: couchbase/server:community-7.6.2
+    image: couchbase/server:8.0.3
     container_name: ly-couchbase
     profiles: [couchbase]
-    environment:
-      COUCHBASE_ADMIN_USER: ${COUCHBASE_ADMIN_USER:-Administrator}
-      COUCHBASE_ADMIN_PASSWORD: ${COUCHBASE_ADMIN_PASSWORD:-Fener77!!}
-      COUCHBASE_CLUSTER: ${COUCHBASE_CLUSTER:-leyyo}
-    # Starts the server and sets up the cluster on the first start; later starts skip the setup.
-    # Every start creates a missing bucket: `leyyo` for the projects, `leyyo_test` for their
-    # tests. The projects create their scopes, collections and indexes in both.
+    # Starts the server and sets up the cluster on the first start (data, index, query, search);
+    # later starts skip it. Every start sets the alternate address (the host ports, used by SDKs
+    # with network=external) and creates a missing bucket: `leyyo` for the projects, `leyyo_test`
+    # for their tests. The projects create their scopes, collections and indexes.
     entrypoint:
       - /bin/bash
       - -c
       - |
         /entrypoint.sh couchbase-server &
         until curl -sf http://127.0.0.1:8091/ui/index.html > /dev/null; do sleep 3; done
-        if ! curl -sf -u "$$COUCHBASE_ADMIN_USER:$$COUCHBASE_ADMIN_PASSWORD" http://127.0.0.1:8091/pools/default > /dev/null; then
+        if ! curl -sf -u 'yelmer:Fener77!!' http://127.0.0.1:8091/pools/default > /dev/null; then
           couchbase-cli cluster-init -c 127.0.0.1 \
-            --cluster-username "$$COUCHBASE_ADMIN_USER" \
-            --cluster-password "$$COUCHBASE_ADMIN_PASSWORD" \
-            --cluster-name "$$COUCHBASE_CLUSTER" \
-            --cluster-ramsize 1536 \
-            --cluster-index-ramsize 512 \
-            --services data,index,query
+            --cluster-username yelmer --cluster-password 'Fener77!!' --cluster-name ly \
+            --cluster-ramsize 2048 --cluster-index-ramsize 512 --cluster-fts-ramsize 512 \
+            --services data,index,query,fts
         fi
+        couchbase-cli setting-alternate-address -c 127.0.0.1 -u yelmer -p 'Fener77!!' \
+          --set --node 127.0.0.1 --hostname 127.0.0.1 \
+          --ports mgmt=38091,capi=38092,n1ql=38093,fts=38094,kv=41210
         for bucket in leyyo:1024 leyyo_test:512; do
           name=$${bucket%%:*}
-          if ! curl -sf -u "$$COUCHBASE_ADMIN_USER:$$COUCHBASE_ADMIN_PASSWORD" "http://127.0.0.1:8091/pools/default/buckets/$$name" > /dev/null; then
-            couchbase-cli bucket-create -c 127.0.0.1 \
-              -u "$$COUCHBASE_ADMIN_USER" -p "$$COUCHBASE_ADMIN_PASSWORD" \
+          if ! curl -sf -u 'yelmer:Fener77!!' "http://127.0.0.1:8091/pools/default/buckets/$$name" > /dev/null; then
+            couchbase-cli bucket-create -c 127.0.0.1 -u yelmer -p 'Fener77!!' \
               --bucket "$$name" --bucket-type couchbase --bucket-ramsize "$${bucket##*:}" --wait
           fi
         done
         wait
     ports:
-      - ${COUCHBASE_UI_PORT:-8091}:8091 # web UI and REST API
-      - 8092-8097:8092-8097 # views, query, search, analytics, eventing
-      - 11210:11210 # data service (SDK)
+      - 38091-38097:8091-8097 # web UI and REST API; views, query, search, analytics, eventing
+      - 41210:11210 # data service (SDK)
     volumes:
       - ly-couchbase-data:/opt/couchbase/var
 
-  # host:      redis://:Fener77!!@localhost:6379
-  # container: redis://:Fener77!!@ly-redis:6379
-  # web:       http://localhost:5540  (ly-redis-insight)
+  # ================================================================ Redis and Memcached
+
+  # host:      redis://yelmer:Fener77!!@127.0.0.1:36379
+  # container: redis://yelmer:Fener77!!@ly-redis:6379
   ly-redis:
     image: redis:8
     container_name: ly-redis
     profiles: [redis]
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-Fener77!!}
-    command: [sh, -c, 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
+    command:
+      - redis-server
+      - --appendonly
+      - 'yes'
+      - --requirepass
+      - Fener77!!
+      - --user
+      - yelmer
+      - 'on'
+      - '>Fener77!!'
+      - '~*'
+      - '&*'
+      - '+@all'
     ports:
-      - ${REDIS_PORT:-6379}:6379
+      - 36379:6379
     volumes:
       - ly-redis-data:/data
 
-  # host:      localhost:9094  (no user, no password)
+  # web:       http://localhost:35540 (connected to ly-redis, or to RI_REDIS_HOST)
+  ly-redis-insight:
+    image: redis/redisinsight:latest
+    container_name: ly-redis-insight
+    profiles: [redis-insight]
+    environment:
+      RI_REDIS_HOST: ${RI_REDIS_HOST:-ly-redis}
+      RI_REDIS_PORT: ${RI_REDIS_PORT:-6379}
+      RI_REDIS_ALIAS: ${RI_REDIS_ALIAS:-ly-redis}
+      RI_REDIS_USERNAME: ${RI_REDIS_USERNAME:-yelmer}
+      RI_REDIS_PASSWORD: ${RI_REDIS_PASSWORD:-Fener77!!}
+    ports:
+      - 35540:5540
+    volumes:
+      - ly-redis-insight-data:/data
+
+  # Six nodes (3 primaries, 3 replicas) in one container, in memory only: every start builds a
+  # fresh, empty cluster. INITIAL_PORT makes the nodes listen on and announce the host ports.
+  # host:      redis://127.0.0.1:47000  (no user, no password)
+  ly-redis-cluster:
+    image: grokzen/redis-cluster:7.0.10
+    platform: linux/amd64
+    container_name: ly-redis-cluster
+    profiles: [redis-cluster]
+    environment:
+      IP: 0.0.0.0
+      INITIAL_PORT: 47000
+    tmpfs:
+      - /redis-data
+      - /data
+    ports:
+      - 47000-47005:47000-47005
+    volumes:
+      - ./config/redis-cluster/redis-cluster.tmpl:/redis-conf/redis-cluster.tmpl:ro
+
+  # Twemproxy in front of ly-redis (two shards, one server); start ly-redis too.
+  # host:      redis://:Fener77!!@127.0.0.1:52121  (password only: Twemproxy takes no user name)
+  ly-twemproxy:
+    image: malexer/twemproxy:latest
+    platform: linux/amd64
+    container_name: ly-twemproxy
+    profiles: [twemproxy]
+    ports:
+      - 52121:22121
+    volumes:
+      - ./config/twemproxy/nutcracker.conf:/etc/nutcracker.conf:ro
+
+  # In memory only, 64 MB; a restart starts empty.
+  # host:      127.0.0.1:41211  (no user, no password)
+  # container: ly-memcached:11211
+  ly-memcached:
+    image: memcached:1.6
+    container_name: ly-memcached
+    profiles: [memcached]
+    command: [memcached, -m, '64']
+    ports:
+      - 41211:11211
+
+  # ================================================================ Kafka
+
+  # host:      localhost:39094  (PLAINTEXT, no user)
   # container: ly-kafka:9092
-  # web:       http://localhost:8080  (ly-kafka-ui)
   ly-kafka:
     image: apache/kafka:4.1.0
     container_name: ly-kafka
@@ -90,27 +160,24 @@ services:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
-      # containers use ly-kafka:9092, the host uses localhost:${KAFKA_PORT}
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://ly-kafka:9092,EXTERNAL://localhost:${KAFKA_PORT:-9094}
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://ly-kafka:9092,EXTERNAL://localhost:39094
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@ly-kafka:9093
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
       KAFKA_LOG_DIRS: /var/lib/kafka/data
     ports:
-      - ${KAFKA_PORT:-9094}:9094
+      - 39094:9094
     volumes:
       - ly-kafka-data:/var/lib/kafka/data
 
-  # Kafka of the tests: e2e and integration tests against the local stack use it, never the
-  # shared one above, so their events don't reach the running applications.
-  # host:      localhost:9095  (no user, no password)
+  # The Kafka of the tests: they never use ly-kafka, so their events don't reach running apps.
+  # host:      localhost:39095  (PLAINTEXT, no user)
   # container: ly-kafka-test:9092
-  # web:       http://localhost:8080  (ly-kafka-ui, cluster "test")
   ly-kafka-test:
     image: apache/kafka:4.1.0
     container_name: ly-kafka-test
@@ -119,83 +186,463 @@ services:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://ly-kafka-test:9092,EXTERNAL://localhost:${KAFKA_TEST_PORT:-9095}
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://ly-kafka-test:9092,EXTERNAL://localhost:39095
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@ly-kafka-test:9093
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
       KAFKA_LOG_DIRS: /var/lib/kafka/data
     ports:
-      - ${KAFKA_TEST_PORT:-9095}:9094
+      - 39095:9094
     volumes:
       - ly-kafka-test-data:/var/lib/kafka/data
 
-  # Memcached of the tests: only real-server tests use it (cache-memcached); there is no shared
-  # one. It keeps nothing on disk, so a restart empties it.
-  # host:      localhost:11212  (no user, no password)
-  # container: ly-memcached-test:11211
-  # web:       none
-  ly-memcached-test:
-    image: memcached:1.6
-    container_name: ly-memcached-test
-    profiles: [memcached-test]
-    command: [memcached, -m, '64']
-    ports:
-      - ${MEMCACHED_TEST_PORT:-11212}:11211
-
-  # host:      http://localhost:9000  access key minio / secret key Fener77!!
-  # container: http://ly-minio:9000
-  # web:       http://localhost:9001  (minio / Fener77!!)
-  ly-minio:
-    # a community fork: MinIO's own images can no longer be pulled, and its later releases
-    # dropped the console's user, group and policy management, which this fork keeps
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
-    container_name: ly-minio
-    profiles: [minio]
-    command: server /data --console-address ":9001"
+  # web:       http://localhost:38080  (yelmer / Fener77!!); clusters "local" and "test"
+  ly-kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:latest
+    container_name: ly-kafka-ui
+    profiles: [kafka-ui]
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-Fener77!!}
+      KAFKA_CLUSTERS_0_NAME: ${KAFKA_UI_CLUSTER_NAME:-local}
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: ${KAFKA_UI_BROKERS:-ly-kafka:9092}
+      KAFKA_CLUSTERS_1_NAME: test
+      KAFKA_CLUSTERS_1_BOOTSTRAPSERVERS: ly-kafka-test:9092
+      DYNAMIC_CONFIG_ENABLED: 'true'
+      AUTH_TYPE: LOGIN_FORM
+      SPRING_SECURITY_USER_NAME: yelmer
+      SPRING_SECURITY_USER_PASSWORD: Fener77!!
     ports:
-      - ${MINIO_API_PORT:-9000}:9000
-      - ${MINIO_CONSOLE_PORT:-9001}:9001
+      - 38080:8080
     volumes:
-      - ly-minio-data:/data
+      - ly-kafka-ui-data:/etc/kafkaui
 
-  # host:      http://default:Fener77!!@localhost:8123  (native: localhost:9010)
-  # container: http://default:Fener77!!@ly-clickhouse:8123  (native: ly-clickhouse:9000)
-  # web:       http://localhost:8123/play  (default / Fener77!!)
+  # Redpanda (Kafka API) in dev-container mode, in memory only (on a volume of Docker Desktop it
+  # stops at start); a restart starts empty.
+  # host:      localhost:49092  (PLAINTEXT, no user)
+  # container: ly-redpanda:9092
+  ly-redpanda:
+    image: redpandadata/redpanda:v26.2.7
+    container_name: ly-redpanda
+    profiles: [redpanda]
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - '1'
+      - --memory
+      - 1G
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://ly-redpanda:9092,external://localhost:49092
+      - --set
+      - redpanda.auto_create_topics_enabled=false
+    tmpfs:
+      - /var/lib/redpanda/data:rw,uid=101,gid=101
+    ports:
+      - 49092:19092
+
+  # ================================================================ Relational databases
+
+  # host:      127.0.0.1:35432  yelmer / Fener77!!  database leyyo_test
+  # container: ly-postgres:5432
+  ly-postgres:
+    image: postgres:16-alpine
+    container_name: ly-postgres
+    profiles: [postgres]
+    environment:
+      POSTGRES_USER: yelmer
+      POSTGRES_PASSWORD: Fener77!!
+      POSTGRES_DB: leyyo_test
+    ports:
+      - 35432:5432
+    volumes:
+      - ly-postgres-data:/var/lib/postgresql/data
+
+  # host:      127.0.0.1:33306  yelmer / Fener77!! (root / Fener77!!)  database leyyo_test
+  ly-mysql:
+    image: mysql:8.4
+    container_name: ly-mysql
+    profiles: [mysql]
+    environment:
+      MYSQL_ROOT_PASSWORD: Fener77!!
+      MYSQL_USER: yelmer
+      MYSQL_PASSWORD: Fener77!!
+      MYSQL_DATABASE: leyyo_test
+    ports:
+      - 33306:3306
+    volumes:
+      - ly-mysql-data:/var/lib/mysql
+
+  # SQL Server 2025 Developer, amd64 (emulated on Apple silicon: heavy, start it alone). The
+  # health check creates the database leyyo_test once the server answers.
+  # host:      127.0.0.1:31433  sa / Fener77!!
+  ly-mssql:
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    platform: linux/amd64
+    container_name: ly-mssql
+    profiles: [mssql]
+    mem_limit: 2g
+    environment:
+      ACCEPT_EULA: 'Y'
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: Fener77!!
+    healthcheck:
+      test:
+        - CMD
+        - /opt/mssql-tools18/bin/sqlcmd
+        - -C
+        - -S
+        - localhost
+        - -U
+        - sa
+        - -P
+        - Fener77!!
+        - -Q
+        - IF DB_ID('leyyo_test') IS NULL CREATE DATABASE leyyo_test
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      retries: 30
+    ports:
+      - 31433:1433
+    volumes:
+      - ly-mssql-data:/var/opt/mssql
+
+  # Oracle Database 23ai Free (heavy: start it alone).
+  # host:      127.0.0.1:31521/FREEPDB1  yelmer / Fener77!! (SYS, SYSTEM: Fener77!!)
+  ly-oracle:
+    image: gvenzl/oracle-free:23-slim
+    container_name: ly-oracle
+    profiles: [oracle]
+    environment:
+      ORACLE_PASSWORD: Fener77!!
+      APP_USER: yelmer
+      APP_USER_PASSWORD: Fener77!!
+    ports:
+      - 31521:1521
+    volumes:
+      - ly-oracle-data:/opt/oracle/oradata
+
+  # ================================================================ NewSQL
+
+  # host:      127.0.0.1:56257  root (no password, --insecure)  web http://localhost:38090
+  ly-cockroach:
+    image: cockroachdb/cockroach:latest
+    container_name: ly-cockroach
+    profiles: [cockroach]
+    command: [start-single-node, --insecure, --store=/cockroach/cockroach-data]
+    ports:
+      - 56257:26257
+      - 38090:8080
+    volumes:
+      - ly-cockroach-data:/cockroach/cockroach-data
+
+  # host:      127.0.0.1:35433  yugabyte (no password)  web http://localhost:45433
+  ly-yugabyte:
+    image: yugabytedb/yugabyte:latest
+    container_name: ly-yugabyte
+    profiles: [yugabyte]
+    command: [bin/yugabyted, start, --background=false, --base_dir=/home/yugabyte/yb_data]
+    ports:
+      - 35433:5433
+      - 45433:15433
+    volumes:
+      - ly-yugabyte-data:/home/yugabyte/yb_data
+
+  # host:      127.0.0.1:34000  root (no password)  status http://localhost:40080
+  ly-tidb:
+    image: pingcap/tidb:latest
+    container_name: ly-tidb
+    profiles: [tidb]
+    ports:
+      - 34000:4000
+      - 40080:10080
+    volumes:
+      - ly-tidb-data:/tmp/tidb
+
+  # Cloud Spanner emulator, in memory only.
+  # host:      127.0.0.1:39011 (gRPC), http://127.0.0.1:39020 (REST)
+  ly-spanner-emulator:
+    image: gcr.io/cloud-spanner-emulator/emulator:latest
+    container_name: ly-spanner-emulator
+    profiles: [spanner-emulator]
+    ports:
+      - 39011:9010
+      - 39020:9020
+
+  # ================================================================ Document databases
+
+  # MongoDB 8 as a one-node replica set; the health check initiates it on the first start.
+  # host:      mongodb://127.0.0.1:57017/?directConnection=true  (no user)
+  ly-mongo:
+    image: mongo:8
+    container_name: ly-mongo
+    profiles: [mongo]
+    command: [--replSet, rs0, --bind_ip_all]
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }).ok }"
+      interval: 5s
+      timeout: 10s
+      start_period: 10s
+      retries: 30
+    ports:
+      - 57017:27017
+    volumes:
+      - ly-mongo-db:/data/db
+      - ly-mongo-configdb:/data/configdb
+
+  # MongoDB Atlas Local: Atlas Search and Vector Search.
+  # host:      mongodb://yelmer:Fener77!!@127.0.0.1:57018/?directConnection=true&authSource=admin
+  ly-mongo-atlas:
+    image: mongodb/mongodb-atlas-local:8.0
+    container_name: ly-mongo-atlas
+    profiles: [mongo-atlas]
+    environment:
+      MONGODB_INITDB_ROOT_USERNAME: yelmer
+      MONGODB_INITDB_ROOT_PASSWORD: Fener77!!
+    ports:
+      - 57018:27017
+    volumes:
+      - ly-mongo-atlas-db:/data/db
+      - ly-mongo-atlas-configdb:/data/configdb
+      - ly-mongo-atlas-mongot:/data/mongot
+
+  # DynamoDB Local; any access key and secret. Runs as root: the volume's mount point is
+  # created by Docker and the image's own user can't write it.
+  # host:      http://127.0.0.1:38001
+  ly-dynamodb:
+    image: amazon/dynamodb-local:latest
+    container_name: ly-dynamodb
+    profiles: [dynamodb]
+    user: root
+    command: [-jar, DynamoDBLocal.jar, -sharedDb, -dbPath, /home/dynamodblocal/data]
+    ports:
+      - 38001:8000
+    volumes:
+      - ly-dynamodb-data:/home/dynamodblocal/data
+
+  # Firestore emulator, in memory only.
+  # host:      127.0.0.1:38180
+  ly-firestore-emulator:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    container_name: ly-firestore-emulator
+    profiles: [firestore-emulator]
+    command: [gcloud, emulators, firestore, start, --host-port=0.0.0.0:8080]
+    ports:
+      - 38180:8080
+
+  # Azure Cosmos DB emulator (NoSQL API, Linux vnext preview; heavy: start it alone). The key is
+  # the emulator's fixed well-known key.
+  # host:      http://localhost:38081  Data Explorer http://localhost:31234
+  ly-cosmos:
+    image: mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview
+    container_name: ly-cosmos
+    profiles: [cosmos]
+    ports:
+      - 38081:8081
+      - 31234:1234
+    volumes:
+      - ly-cosmos-data:/data
+
+  # ================================================================ Wide-column stores
+
+  # ScyllaDB 6.2 (Cassandra protocol), no authentication.
+  # host:      127.0.0.1:39042  data center datacenter1
+  ly-scylla:
+    image: scylladb/scylla:6.2
+    container_name: ly-scylla
+    profiles: [scylla]
+    command: [--smp, '1', --memory, 400M, --overprovisioned, '1', --developer-mode, '1']
+    ports:
+      - 39042:9042
+    volumes:
+      - ly-scylla-data:/var/lib/scylla
+
+  # Bigtable emulator, in memory only.
+  # host:      localhost:38086
+  ly-bigtable-emulator:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    container_name: ly-bigtable-emulator
+    profiles: [bigtable-emulator]
+    command: [gcloud, beta, emulators, bigtable, start, --host-port=0.0.0.0:8086]
+    ports:
+      - 38086:8086
+
+  # HBase with its REST server, amd64 (it did not start on arm64 so far).
+  # host:      http://127.0.0.1:38084 (REST)  web http://localhost:46010
+  ly-hbase:
+    image: dajobe/hbase
+    platform: linux/amd64
+    container_name: ly-hbase
+    profiles: [hbase]
+    ports:
+      - 38084:8080
+      - 46010:16010
+    volumes:
+      - ly-hbase-data:/data
+
+  # Azure Storage emulator: Blob, Queue and Table; account devstoreaccount1 with the fixed key.
+  # The ports differ from Azurite's own, so "UseDevelopmentStorage=true" does not reach it: use
+  # the full connection string of README.md.
+  # host:      http://127.0.0.1:40000 (blob), 40001 (queue), 40002 (table)
+  ly-azurite:
+    image: mcr.microsoft.com/azure-storage/azurite
+    container_name: ly-azurite
+    profiles: [azurite]
+    command:
+      - azurite
+      - --blobHost
+      - 0.0.0.0
+      - --queueHost
+      - 0.0.0.0
+      - --tableHost
+      - 0.0.0.0
+      - --loose
+      - --skipApiVersionCheck
+      - --location
+      - /data
+    ports:
+      - 40000-40002:10000-10002
+    volumes:
+      - ly-azurite-data:/data
+
+  # ================================================================ Columnar and time series
+
+  # host:      http://localhost:38123 (HTTP, web UI /play), native 127.0.0.1:39010
+  #            yelmer / Fener77!!  database leyyo
   ly-clickhouse:
     image: clickhouse/clickhouse-server:25.8
     container_name: ly-clickhouse
     profiles: [clickhouse]
     environment:
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-Fener77!!}
+      CLICKHOUSE_USER: yelmer
+      CLICKHOUSE_PASSWORD: Fener77!!
+      CLICKHOUSE_DB: leyyo
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
-    ports:
-      - ${CLICKHOUSE_HTTP_PORT:-8123}:8123
-      - ${CLICKHOUSE_NATIVE_PORT:-9010}:9000 # 9000 on the host belongs to MinIO
     ulimits:
       nofile: { soft: 262144, hard: 262144 }
+    ports:
+      - 38123:8123
+      - 39010:9000
     volumes:
       - ly-clickhouse-data:/var/lib/clickhouse
+      - ly-clickhouse-logs:/var/log/clickhouse-server
 
-  # Single node, security plugin off, with the analysis-phonetic plugin (Soundex). Tests use the
-  # same node under their own index prefix.
-  # host:      http://localhost:9200  (no user, no password)
-  # container: http://ly-opensearch:9200
-  # web:       none
+  # BigQuery emulator; project leyyo, dataset suite.
+  # host:      http://localhost:39050 (REST), 39060 (gRPC)
+  ly-bigquery-emulator:
+    image: ghcr.io/goccy/bigquery-emulator:latest
+    container_name: ly-bigquery-emulator
+    profiles: [bigquery-emulator]
+    command: [--project=leyyo, --dataset=suite, --database=/data/bigquery.db]
+    ports:
+      - 39050:9050
+      - 39060:9060
+    volumes:
+      - ly-bigquery-emulator-data:/data
+
+  # Apache Pinot, the batch quick start (heavy). A named volume starts with the image's own
+  # configs, so no copy step is needed.
+  # host:      http://localhost:38099 (broker)  controller and web UI http://localhost:39003
+  ly-pinot:
+    image: apachepinot/pinot:latest
+    container_name: ly-pinot
+    profiles: [pinot]
+    command: [QuickStart, -type, batch]
+    ports:
+      - 39003:9000
+      - 38099:8000
+    volumes:
+      - ly-pinot-data:/opt/pinot/data
+      - ly-pinot-configs:/opt/pinot/configs
+
+  # InfluxDB 3 Core without authentication (any token).
+  # host:      http://127.0.0.1:38181
+  ly-influxdb:
+    image: influxdb:3-core
+    container_name: ly-influxdb
+    profiles: [influxdb]
+    command:
+      - influxdb3
+      - serve
+      - --node-id
+      - leyyo
+      - --object-store
+      - file
+      - --data-dir
+      - /var/lib/influxdb3
+      - --without-auth
+    ports:
+      - 38181:8181
+    volumes:
+      - ly-influxdb-data:/var/lib/influxdb3
+
+  # TimescaleDB on PostgreSQL 17.
+  # host:      127.0.0.1:35435  yelmer / Fener77!!  database leyyo_test
+  ly-timescale:
+    image: timescale/timescaledb:latest-pg17
+    container_name: ly-timescale
+    profiles: [timescale]
+    environment:
+      POSTGRES_USER: yelmer
+      POSTGRES_PASSWORD: Fener77!!
+      POSTGRES_DB: leyyo_test
+    ports:
+      - 35435:5432
+    volumes:
+      - ly-timescale-data:/var/lib/postgresql/data
+
+  # QuestDB.
+  # host:      http://127.0.0.1:39002 (web, REST), 127.0.0.1:38812 (PostgreSQL wire, yelmer /
+  #            Fener77!!), 127.0.0.1:39009 (InfluxDB line protocol)
+  ly-questdb:
+    image: questdb/questdb:latest
+    container_name: ly-questdb
+    profiles: [questdb]
+    environment:
+      QDB_PG_USER: yelmer
+      QDB_PG_PASSWORD: Fener77!!
+    ports:
+      - 39002:9000
+      - 38812:8812
+      - 39009:9009
+    volumes:
+      - ly-questdb-data:/var/lib/questdb
+
+  # VictoriaMetrics, single node, a long retention (the suite writes points of 2026-01-01).
+  # host:      http://127.0.0.1:38428  web UI /vmui
+  ly-victoria-metrics:
+    image: victoriametrics/victoria-metrics:latest
+    container_name: ly-victoria-metrics
+    profiles: [victoria-metrics]
+    command: [-retentionPeriod=100y]
+    ports:
+      - 38428:8428
+    volumes:
+      - ly-victoria-metrics-data:/victoria-metrics-data
+
+  # ================================================================ Search engines
+
+  # OpenSearch 3.9 with analysis-phonetic (search-mono's Soundex), security plugin off; built here.
+  # host:      http://localhost:39200
   ly-opensearch:
     build:
       dockerfile_inline: |
         FROM opensearchproject/opensearch:3.9.0
         RUN /usr/share/opensearch/bin/opensearch-plugin install --batch analysis-phonetic
-    image: ly/opensearch:3.9.0
+    image: ly-opensearch:3.9.0
     container_name: ly-opensearch
     profiles: [opensearch]
     environment:
@@ -203,75 +650,648 @@ services:
       OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
       DISABLE_SECURITY_PLUGIN: 'true'
       DISABLE_INSTALL_DEMO_CONFIG: 'true'
-    ports:
-      - ${OPENSEARCH_PORT:-9200}:9200
     ulimits:
       memlock: { soft: -1, hard: -1 }
       nofile: { soft: 65536, hard: 65536 }
+    ports:
+      - 39200:9200
     volumes:
       - ly-opensearch-data:/usr/share/opensearch/data
 
-  # ---------------------------------------------------------------- web UIs
-  # Couchbase, MinIO and ClickHouse bring their own; Redis and Kafka get one here.
-
-  # host:      none
-  # container: none
-  # web:       http://localhost:5540
-  ly-redis-insight:
-    image: redis/redisinsight:latest
-    container_name: ly-redis-insight
-    profiles: [redis-insight]
+  # Elasticsearch 9, single node, security off.
+  # host:      http://localhost:39201
+  ly-elasticsearch:
+    image: elasticsearch:9.1.5
+    container_name: ly-elasticsearch
+    profiles: [elasticsearch]
     environment:
-      # preconfigured connection; point it to the dev Redis when the local one is off
-      RI_REDIS_HOST: ${RI_REDIS_HOST:-ly-redis}
-      RI_REDIS_PORT: ${RI_REDIS_PORT:-6379}
-      RI_REDIS_ALIAS: ${RI_REDIS_ALIAS:-local}
-      RI_REDIS_PASSWORD: ${RI_REDIS_PASSWORD:-Fener77!!}
+      discovery.type: single-node
+      xpack.security.enabled: 'false'
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
     ports:
-      - ${REDIS_INSIGHT_PORT:-5540}:5540
+      - 39201:9200
     volumes:
-      - ly-redis-insight-data:/data
+      - ly-elasticsearch-data:/usr/share/elasticsearch/data
 
-  # host:      none
-  # container: none
-  # web:       http://localhost:8080  (admin / Fener77!!)
-  ly-kafka-ui:
-    image: ghcr.io/kafbat/kafka-ui:latest
-    container_name: ly-kafka-ui
-    profiles: [kafka-ui]
+  # host:      http://localhost:37700  master key Fener77!!
+  ly-meilisearch:
+    image: getmeili/meilisearch:latest
+    container_name: ly-meilisearch
+    profiles: [meilisearch]
     environment:
-      # preconfigured connection; point it to the dev Kafka when the local one is off
-      KAFKA_CLUSTERS_0_NAME: ${KAFKA_UI_CLUSTER_NAME:-local}
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: ${KAFKA_UI_BROKERS:-ly-kafka:9092}
-      # the tests' Kafka; shown offline while the kafka-test profile is off
-      KAFKA_CLUSTERS_1_NAME: test
-      KAFKA_CLUSTERS_1_BOOTSTRAPSERVERS: ly-kafka-test:9092
-      DYNAMIC_CONFIG_ENABLED: 'true' # further clusters can be added in the web UI
-      AUTH_TYPE: LOGIN_FORM
-      SPRING_SECURITY_USER_NAME: ${KAFKA_UI_USER:-admin}
-      SPRING_SECURITY_USER_PASSWORD: ${KAFKA_UI_PASSWORD:-Fener77!!}
+      MEILI_MASTER_KEY: Fener77!!
     ports:
-      - ${KAFKA_UI_PORT:-8080}:8080
+      - 37700:7700
     volumes:
-      - ly-kafka-ui-data:/etc/kafkaui
+      - ly-meilisearch-data:/meili_data
+
+  # host:      http://localhost:38108  API key Fener77!!
+  ly-typesense:
+    image: typesense/typesense:29.0
+    container_name: ly-typesense
+    profiles: [typesense]
+    command: [--data-dir, /data, --api-key=Fener77!!]
+    ports:
+      - 38108:8108
+    volumes:
+      - ly-typesense-data:/data
+
+  # host:      http://localhost:39308 (HTTP), 127.0.0.1:39306 (SQL over MySQL)
+  ly-manticore:
+    image: manticoresearch/manticore:latest
+    container_name: ly-manticore
+    profiles: [manticore]
+    ports:
+      - 39308:9308
+      - 39306:9306
+    volumes:
+      - ly-manticore-data:/var/lib/manticore
+
+  # Apache Solr 9, SolrCloud with embedded ZooKeeper.
+  # host:      http://localhost:38983/solr
+  ly-solr:
+    image: solr:9
+    container_name: ly-solr
+    profiles: [solr]
+    command: [solr, -c, -f]
+    ports:
+      - 38983:8983
+    volumes:
+      - ly-solr-data:/var/solr
+
+  # ================================================================ Vector databases
+
+  # host:      http://127.0.0.1:36333 (REST, web /dashboard), 36334 (gRPC)
+  ly-qdrant:
+    image: qdrant/qdrant:latest
+    container_name: ly-qdrant
+    profiles: [qdrant]
+    ports:
+      - 36333:6333
+      - 36334:6334
+    volumes:
+      - ly-qdrant-data:/qdrant/storage
+
+  # host:      http://127.0.0.1:38000
+  ly-chroma:
+    image: chromadb/chroma:latest
+    container_name: ly-chroma
+    profiles: [chroma]
+    ports:
+      - 38000:8000
+    volumes:
+      - ly-chroma-data:/data
+
+  # PostgreSQL 17 with pgvector.
+  # host:      127.0.0.1:35434  yelmer / Fener77!!  database leyyo_test
+  ly-pgvector:
+    image: pgvector/pgvector:pg17
+    container_name: ly-pgvector
+    profiles: [pgvector]
+    environment:
+      POSTGRES_USER: yelmer
+      POSTGRES_PASSWORD: Fener77!!
+      POSTGRES_DB: leyyo_test
+    ports:
+      - 35434:5432
+    volumes:
+      - ly-pgvector-data:/var/lib/postgresql/data
+
+  # Weaviate without a vectorizer module, anonymous access.
+  # host:      http://127.0.0.1:38082 (REST, GraphQL), 127.0.0.1:30051 (gRPC; the one exception
+  #            to "+30000": 50051 + 30000 is past 65535)
+  ly-weaviate:
+    image: cr.weaviate.io/semitechnologies/weaviate:latest
+    container_name: ly-weaviate
+    profiles: [weaviate]
+    environment:
+      DEFAULT_VECTORIZER_MODULE: none
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: 'true'
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+    ports:
+      - 38082:8080
+      - 30051:50051
+    volumes:
+      - ly-weaviate-data:/var/lib/weaviate
+
+  # etcd 3.5, the metadata store of ly-milvus; no host port. Starts with the milvus profile.
+  ly-milvus-etcd:
+    image: quay.io/coreos/etcd:v3.5.25
+    container_name: ly-milvus-etcd
+    profiles: [milvus]
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: '1000'
+      ETCD_QUOTA_BACKEND_BYTES: '4294967296'
+      ETCD_SNAPSHOT_COUNT: '50000'
+    command:
+      - etcd
+      - --data-dir
+      - /etcd
+      - --listen-client-urls
+      - http://0.0.0.0:2379
+      - --advertise-client-urls
+      - http://ly-milvus-etcd:2379
+    volumes:
+      - ly-milvus-etcd-data:/etcd
+
+  # Milvus standalone, etcd in ly-milvus-etcd, local storage (no MinIO), authorization off.
+  # host:      127.0.0.1:49530 (gRPC)  health, metrics, web UI http://localhost:39091
+  ly-milvus:
+    image: milvusdb/milvus:latest
+    container_name: ly-milvus
+    profiles: [milvus]
+    depends_on: [ly-milvus-etcd]
+    command: [milvus, run, standalone]
+    environment:
+      ETCD_USE_EMBED: 'false'
+      ETCD_ENDPOINTS: ly-milvus-etcd:2379
+      COMMON_STORAGETYPE: local
+      DEPLOY_MODE: STANDALONE
+    ports:
+      - 49530:19530
+      - 39091:9091
+    volumes:
+      - ly-milvus-data:/var/lib/milvus
+
+  # ================================================================ Graph databases
+
+  # Neo4j 5 Community; the advertised addresses carry the host ports (neo4j:// routes by them).
+  # host:      neo4j://127.0.0.1:37687  neo4j / Fener77!!  browser http://localhost:37474
+  ly-neo4j:
+    image: neo4j:5
+    container_name: ly-neo4j
+    profiles: [neo4j]
+    environment:
+      NEO4J_AUTH: neo4j/Fener77!!
+      NEO4J_server_bolt_advertised__address: localhost:37687
+      NEO4J_server_http_advertised__address: localhost:37474
+    ports:
+      - 37474:7474
+      - 37687:7687
+    volumes:
+      - ly-neo4j-data:/data
+      - ly-neo4j-logs:/logs
+
+  # Memgraph. A named volume starts with the image's own /etc/memgraph, so no copy step.
+  # host:      bolt://127.0.0.1:37688  yelmer / Fener77!!  log stream 37444
+  ly-memgraph:
+    image: memgraph/memgraph:latest
+    container_name: ly-memgraph
+    profiles: [memgraph]
+    environment:
+      MEMGRAPH_USER: yelmer
+      MEMGRAPH_PASSWORD: Fener77!!
+    ports:
+      - 37688:7687
+      - 37444:7444
+    volumes:
+      - ly-memgraph-data:/var/lib/memgraph
+      - ly-memgraph-log:/var/log/memgraph
+      - ly-memgraph-etc:/etc/memgraph
+
+  # Dgraph standalone (Zero and Alpha), no ACLs.
+  # host:      dgraph://127.0.0.1:39080 (gRPC)  HTTP http://localhost:38083
+  ly-dgraph:
+    image: dgraph/standalone:latest
+    container_name: ly-dgraph
+    profiles: [dgraph]
+    ports:
+      - 38083:8080
+      - 39080:9080
+    volumes:
+      - ly-dgraph-data:/dgraph
+
+  # host:      http://127.0.0.1:38529  root / Fener77!!
+  ly-arangodb:
+    image: arangodb:3.12
+    container_name: ly-arangodb
+    profiles: [arangodb]
+    environment:
+      ARANGO_ROOT_PASSWORD: Fener77!!
+    ports:
+      - 38529:8529
+    volumes:
+      - ly-arangodb-data:/var/lib/arangodb3
+      - ly-arangodb-apps:/var/lib/arangodb3-apps
+
+  # ArcadeDB with the database kg. Named volumes start with the image's own config.
+  # host:      http://127.0.0.1:32480 (HTTP, Studio)  binary 32424  root / Fener77!!
+  ly-arcadedb:
+    image: arcadedata/arcadedb:latest
+    container_name: ly-arcadedb
+    profiles: [arcadedb]
+    environment:
+      JAVA_OPTS: -Darcadedb.server.rootPassword=Fener77!! -Darcadedb.server.defaultDatabases=kg[root]
+    ports:
+      - 32480:2480
+      - 32424:2424
+    volumes:
+      - ly-arcadedb-config:/home/arcadedb/config
+      - ly-arcadedb-databases:/home/arcadedb/databases
+      - ly-arcadedb-backups:/home/arcadedb/backups
+      - ly-arcadedb-log:/home/arcadedb/log
+      - ly-arcadedb-replication:/home/arcadedb/replication
+
+  # Gremlin Server 3.7.3 with TinkerGraph, in memory only.
+  # host:      ws://127.0.0.1:38182/gremlin
+  ly-gremlin:
+    image: tinkerpop/gremlin-server:3.7.3
+    container_name: ly-gremlin
+    profiles: [gremlin]
+    ports:
+      - 38182:8182
+
+  # Gremlin Server 3.7.3 with TinkerTransactionGraph (transactions), in memory only.
+  # host:      ws://127.0.0.1:38183/gremlin
+  ly-gremlin-tx:
+    image: tinkerpop/gremlin-server:3.7.3
+    container_name: ly-gremlin-tx
+    profiles: [gremlin-tx]
+    command: [conf/gremlin-server-transaction.yaml]
+    ports:
+      - 38183:8182
+
+  # ================================================================ Object storage
+
+  # MinIO, a community fork (MinIO's own images can no longer be pulled, and its later releases
+  # dropped the console's user, group and policy management, which this fork keeps).
+  # host:      http://localhost:39000 (S3)  console http://localhost:39001  yelmer / Fener77!!
+  # container: http://ly-minio:9000
+  ly-minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    container_name: ly-minio
+    profiles: [minio]
+    command: [server, /data, --console-address, ':9001']
+    environment:
+      MINIO_ROOT_USER: yelmer
+      MINIO_ROOT_PASSWORD: Fener77!!
+    ports:
+      - 39000:9000
+      - 39001:9001
+    volumes:
+      - ly-minio-data:/data
+
+  # fake-gcs-server, a Google Cloud Storage emulator; -external-url makes its upload URLs carry
+  # the host port.
+  # host:      http://localhost:34443
+  ly-fake-gcs:
+    image: fsouza/fake-gcs-server:latest
+    container_name: ly-fake-gcs
+    profiles: [fake-gcs]
+    command: [-scheme, http, -port, '4443', -external-url, 'http://localhost:34443']
+    ports:
+      - 34443:4443
+    volumes:
+      - ly-fake-gcs-data:/storage
+
+  # Garage v2.1, S3-compatible, config in config/garage/garage.toml. Needs a one-time setup
+  # (layout, key, bucket): see README.md.
+  # host:      http://localhost:33900 (S3, region garage)  admin 33903
+  ly-garage:
+    image: dxflrs/garage:v2.1.0
+    container_name: ly-garage
+    profiles: [garage]
+    ports:
+      - 33900:3900
+      - 33903:3903
+    volumes:
+      - ly-garage-data:/var/lib/garage
+      - ./config/garage/garage.toml:/etc/garage.toml:ro
+
+  # SeaweedFS with its S3 gateway; identities in config/seaweedfs/s3.json (yelmer / Fener77!!).
+  # host:      http://localhost:38333 (S3)  master and web UI http://localhost:39333
+  ly-seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    container_name: ly-seaweedfs
+    profiles: [seaweedfs]
+    command: [server, -dir=/data, -s3, -s3.config=/etc/seaweedfs/s3.json]
+    ports:
+      - 38333:8333
+      - 39333:9333
+    volumes:
+      - ly-seaweedfs-data:/data
+      - ./config/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+
+  # Ceph demo with the RADOS Gateway (S3), amd64 (heavy).
+  # host:      http://127.0.0.1:38088 (by IP: RGW reads an unknown host name as a bucket)
+  #            yelmer / Fener77!!
+  ly-ceph:
+    image: quay.io/ceph/demo:latest
+    platform: linux/amd64
+    container_name: ly-ceph
+    profiles: [ceph]
+    environment:
+      MON_IP: 127.0.0.1
+      CEPH_PUBLIC_NETWORK: 0.0.0.0/0
+      DEMO_DAEMONS: osd,rgw
+      CEPH_DEMO_UID: yelmer
+      CEPH_DEMO_ACCESS_KEY: yelmer
+      CEPH_DEMO_SECRET_KEY: Fener77!!
+    ports:
+      - 38088:8080
+    volumes:
+      - ly-ceph-lib:/var/lib/ceph
+      - ly-ceph-etc:/etc/ceph
+
+  # ================================================================ Messaging
+
+  # RabbitMQ 4 with the management UI.
+  # host:      amqp://yelmer:Fener77!!@127.0.0.1:35672  web http://localhost:45672
+  ly-rabbitmq:
+    image: rabbitmq:4-management
+    container_name: ly-rabbitmq
+    hostname: ly-rabbitmq
+    profiles: [rabbitmq]
+    environment:
+      RABBITMQ_DEFAULT_USER: yelmer
+      RABBITMQ_DEFAULT_PASS: Fener77!!
+    ports:
+      - 35672:5672
+      - 45672:15672
+    volumes:
+      - ly-rabbitmq-data:/var/lib/rabbitmq
+
+  # NATS 2 with JetStream, no authentication.
+  # host:      127.0.0.1:44222  monitoring http://localhost:38222
+  ly-nats:
+    image: nats:2
+    container_name: ly-nats
+    profiles: [nats]
+    command: [-js, -sd, /data, -m, '8222']
+    ports:
+      - 44222:4222
+      - 38222:8222
+    volumes:
+      - ly-nats-data:/data
+
+  # ElasticMQ (SQS API), in memory only; config/elasticmq/elasticmq.conf puts the host port into
+  # the queue URLs. Any access key and secret.
+  # host:      http://127.0.0.1:39324  web UI http://localhost:39325
+  ly-elasticmq:
+    image: softwaremill/elasticmq-native:latest
+    container_name: ly-elasticmq
+    profiles: [elasticmq]
+    ports:
+      - 39324:9324
+      - 39325:9325
+    volumes:
+      - ./config/elasticmq/elasticmq.conf:/opt/elasticmq.conf:ro
+
+  # LocalStack with SNS and SQS; queue URLs by path, with the host port. Any access key and
+  # secret. The image may ask for an account: set LOCALSTACK_AUTH_TOKEN in .env.
+  # host:      http://127.0.0.1:34566
+  ly-localstack:
+    image: localstack/localstack:latest
+    container_name: ly-localstack
+    profiles: [localstack]
+    environment:
+      SERVICES: sns,sqs
+      LOCALSTACK_HOST: 127.0.0.1:34566
+      SQS_ENDPOINT_STRATEGY: path
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:-}
+    ports:
+      - 34566:4566
+    volumes:
+      - ly-localstack-data:/var/lib/localstack
+
+  # Pub/Sub emulator; project leyyo.
+  # host:      127.0.0.1:38085
+  ly-pubsub-emulator:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    container_name: ly-pubsub-emulator
+    profiles: [pubsub-emulator]
+    command:
+      - gcloud
+      - beta
+      - emulators
+      - pubsub
+      - start
+      - --project=leyyo
+      - --host-port=0.0.0.0:8085
+      - --data-dir=/data
+    ports:
+      - 38085:8085
+    volumes:
+      - ly-pubsub-emulator-data:/data
+
+  # Eclipse Mosquitto 2 (MQTT 5); config and password file in config/mosquitto/.
+  # host:      mqtt://127.0.0.1:31883  yelmer / Fener77!!
+  ly-mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: ly-mosquitto
+    profiles: [mosquitto]
+    ports:
+      - 31883:1883
+    volumes:
+      - ly-mosquitto-data:/mosquitto/data
+      - ly-mosquitto-log:/mosquitto/log
+      - ./config/mosquitto:/mosquitto/config:ro
+
+  # ================================================================ Workflows, AI, observability
+
+  # Temporal, the CLI's development server (server, SQLite, web UI); namespace default.
+  # host:      127.0.0.1:47233 (gRPC)  web http://localhost:48233
+  ly-temporal:
+    image: temporalio/temporal:latest
+    container_name: ly-temporal
+    profiles: [temporal]
+    command: [server, start-dev, --ip, 0.0.0.0, --db-filename, /data/temporal.db]
+    ports:
+      - 47233:7233
+      - 48233:8233
+    volumes:
+      - ly-temporal-data:/data
+
+  # Ollama; the test models are pulled once (README.md).
+  # host:      http://localhost:41434 (and the OpenAI-compatible API at /v1)
+  ly-ollama:
+    image: ollama/ollama:latest
+    container_name: ly-ollama
+    profiles: [ollama]
+    ports:
+      - 41434:11434
+    volumes:
+      - ly-ollama-data:/root/.ollama
+
+  # Aspire Dashboard 13.6: traces, logs and metrics over OTLP, in memory only, no login.
+  # web:       http://localhost:48888  OTLP gRPC http://localhost:48889, HTTP http://localhost:48890
+  ly-aspire-dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5
+    container_name: ly-aspire-dashboard
+    profiles: [aspire-dashboard]
+    environment:
+      DASHBOARD__FRONTEND__AUTHMODE: Unsecured
+      DASHBOARD__OTLP__AUTHMODE: Unsecured
+    ports:
+      - 48888:18888
+      - 48889:18889
+      - 48890:18890
+
+  # ================================================================ Directory, legacy systems, scanning
+
+  # lldap; test users in config/ldap/user-configs (created once, see README.md).
+  # host:      ldap://127.0.0.1:33890  uid=yelmer,ou=people,dc=example,dc=com / Fener77!!
+  #            web http://localhost:47170
+  ly-ldap:
+    image: lldap/lldap:stable
+    container_name: ly-ldap
+    profiles: [ldap]
+    environment:
+      LLDAP_LDAP_BASE_DN: dc=example,dc=com
+      LLDAP_LDAP_USER_DN: yelmer
+      LLDAP_LDAP_USER_PASS: Fener77!!
+      LLDAP_JWT_SECRET: Fener77!!
+    ports:
+      - 33890:3890
+      - 47170:17170
+    volumes:
+      - ly-ldap-data:/data
+      - ./config/ldap/user-configs:/bootstrap/user-configs:ro
+
+  # OpenSSH server (SSH and SFTP).
+  # host:      127.0.0.1:32222  yelmer / Fener77!!
+  ly-openssh:
+    image: lscr.io/linuxserver/openssh-server:latest
+    container_name: ly-openssh
+    hostname: ly-openssh
+    profiles: [openssh]
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: Etc/UTC
+      USER_NAME: yelmer
+      USER_PASSWORD: Fener77!!
+      PASSWORD_ACCESS: 'true'
+      SUDO_ACCESS: 'false'
+    ports:
+      - 32222:2222
+    volumes:
+      - ly-openssh-config:/config
+
+  # vsftpd, plain FTP, passive mode. The passive ports are the same inside and outside, since
+  # the server announces them.
+  # host:      ftp://127.0.0.1:32121  yelmer / Fener77!!  passive 51000-51010
+  ly-ftp:
+    image: delfer/alpine-ftp-server
+    container_name: ly-ftp
+    profiles: [ftp]
+    environment:
+      USERS: yelmer|Fener77!!|/ftp/yelmer
+      ADDRESS: 127.0.0.1
+      MIN_PORT: 51000
+      MAX_PORT: 51010
+    ports:
+      - 32121:21
+      - 51000-51010:51000-51010
+    volumes:
+      - ly-ftp-data:/ftp/yelmer
+
+  # GreenMail: SMTP, IMAP and IMAPS for yelmer@localhost, in memory only.
+  # host:      127.0.0.1:33025 (SMTP), 33143 (IMAP), 33993 (IMAPS)  yelmer / Fener77!!
+  ly-greenmail:
+    image: greenmail/standalone:2.1.15
+    container_name: ly-greenmail
+    profiles: [greenmail]
+    environment:
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.setup.test.imaps
+        -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=yelmer:Fener77!!@localhost
+        -Dgreenmail.verbose=false
+    ports:
+      - 33025:3025
+      - 33143:3143
+      - 33993:3993
+
+  # ClamAV 1.5 (clamd and freshclam); the first start downloads the signatures (minutes).
+  # host:      127.0.0.1:33310  (no authentication)
+  ly-clamav:
+    image: clamav/clamav-debian:1.5
+    container_name: ly-clamav
+    profiles: [clamav]
+    environment:
+      CLAMD_CONF_StreamMaxLength: 1G
+      CLAMD_CONF_MaxFileSize: 1G
+      CLAMD_CONF_MaxScanSize: 1G
+    ports:
+      - 33310:3310
+    volumes:
+      - ly-clamav-data:/var/lib/clamav
 
 # Named as they are (no `ly_` project prefix), so `docker volume ls` shows `ly-*`.
 volumes:
-  ly-couchbase-data:
-    name: ly-couchbase-data
-  ly-redis-data:
-    name: ly-redis-data
-  ly-kafka-data:
-    name: ly-kafka-data
-  ly-kafka-test-data:
-    name: ly-kafka-test-data
-  ly-minio-data:
-    name: ly-minio-data
-  ly-clickhouse-data:
-    name: ly-clickhouse-data
-  ly-opensearch-data:
-    name: ly-opensearch-data
-  ly-redis-insight-data:
-    name: ly-redis-insight-data
-  ly-kafka-ui-data:
-    name: ly-kafka-ui-data
+  ly-couchbase-data: { name: ly-couchbase-data }
+  ly-redis-data: { name: ly-redis-data }
+  ly-redis-insight-data: { name: ly-redis-insight-data }
+  ly-kafka-data: { name: ly-kafka-data }
+  ly-kafka-test-data: { name: ly-kafka-test-data }
+  ly-kafka-ui-data: { name: ly-kafka-ui-data }
+  ly-postgres-data: { name: ly-postgres-data }
+  ly-mysql-data: { name: ly-mysql-data }
+  ly-mssql-data: { name: ly-mssql-data }
+  ly-oracle-data: { name: ly-oracle-data }
+  ly-cockroach-data: { name: ly-cockroach-data }
+  ly-yugabyte-data: { name: ly-yugabyte-data }
+  ly-tidb-data: { name: ly-tidb-data }
+  ly-mongo-db: { name: ly-mongo-db }
+  ly-mongo-configdb: { name: ly-mongo-configdb }
+  ly-mongo-atlas-db: { name: ly-mongo-atlas-db }
+  ly-mongo-atlas-configdb: { name: ly-mongo-atlas-configdb }
+  ly-mongo-atlas-mongot: { name: ly-mongo-atlas-mongot }
+  ly-dynamodb-data: { name: ly-dynamodb-data }
+  ly-cosmos-data: { name: ly-cosmos-data }
+  ly-scylla-data: { name: ly-scylla-data }
+  ly-hbase-data: { name: ly-hbase-data }
+  ly-azurite-data: { name: ly-azurite-data }
+  ly-clickhouse-data: { name: ly-clickhouse-data }
+  ly-clickhouse-logs: { name: ly-clickhouse-logs }
+  ly-bigquery-emulator-data: { name: ly-bigquery-emulator-data }
+  ly-pinot-data: { name: ly-pinot-data }
+  ly-pinot-configs: { name: ly-pinot-configs }
+  ly-influxdb-data: { name: ly-influxdb-data }
+  ly-timescale-data: { name: ly-timescale-data }
+  ly-questdb-data: { name: ly-questdb-data }
+  ly-victoria-metrics-data: { name: ly-victoria-metrics-data }
+  ly-opensearch-data: { name: ly-opensearch-data }
+  ly-elasticsearch-data: { name: ly-elasticsearch-data }
+  ly-meilisearch-data: { name: ly-meilisearch-data }
+  ly-typesense-data: { name: ly-typesense-data }
+  ly-manticore-data: { name: ly-manticore-data }
+  ly-solr-data: { name: ly-solr-data }
+  ly-qdrant-data: { name: ly-qdrant-data }
+  ly-chroma-data: { name: ly-chroma-data }
+  ly-pgvector-data: { name: ly-pgvector-data }
+  ly-weaviate-data: { name: ly-weaviate-data }
+  ly-milvus-etcd-data: { name: ly-milvus-etcd-data }
+  ly-milvus-data: { name: ly-milvus-data }
+  ly-neo4j-data: { name: ly-neo4j-data }
+  ly-neo4j-logs: { name: ly-neo4j-logs }
+  ly-memgraph-data: { name: ly-memgraph-data }
+  ly-memgraph-log: { name: ly-memgraph-log }
+  ly-memgraph-etc: { name: ly-memgraph-etc }
+  ly-dgraph-data: { name: ly-dgraph-data }
+  ly-arangodb-data: { name: ly-arangodb-data }
+  ly-arangodb-apps: { name: ly-arangodb-apps }
+  ly-arcadedb-config: { name: ly-arcadedb-config }
+  ly-arcadedb-databases: { name: ly-arcadedb-databases }
+  ly-arcadedb-backups: { name: ly-arcadedb-backups }
+  ly-arcadedb-log: { name: ly-arcadedb-log }
+  ly-arcadedb-replication: { name: ly-arcadedb-replication }
+  ly-minio-data: { name: ly-minio-data }
+  ly-fake-gcs-data: { name: ly-fake-gcs-data }
+  ly-garage-data: { name: ly-garage-data }
+  ly-seaweedfs-data: { name: ly-seaweedfs-data }
+  ly-ceph-lib: { name: ly-ceph-lib }
+  ly-ceph-etc: { name: ly-ceph-etc }
+  ly-rabbitmq-data: { name: ly-rabbitmq-data }
+  ly-nats-data: { name: ly-nats-data }
+  ly-localstack-data: { name: ly-localstack-data }
+  ly-pubsub-emulator-data: { name: ly-pubsub-emulator-data }
+  ly-mosquitto-data: { name: ly-mosquitto-data }
+  ly-mosquitto-log: { name: ly-mosquitto-log }
+  ly-temporal-data: { name: ly-temporal-data }
+  ly-ollama-data: { name: ly-ollama-data }
+  ly-ldap-data: { name: ly-ldap-data }
+  ly-openssh-config: { name: ly-openssh-config }
+  ly-ftp-data: { name: ly-ftp-data }
+  ly-clamav-data: { name: ly-clamav-data }
