@@ -18,7 +18,7 @@ Then add it to the comment at the top of `compose.yaml`.
 - Take the server's entry of the global catalog (`~/projects/manage/docker/README.md`): its image and version, user, password and commands. When the server is missing there, it is added there first.
 - Name the service and its `container_name` `ly-<name>` (the catalog's `my-<name>`), its volumes `ly-<name>-data` or `ly-<name>-<part>` (with `name:`), give it the profile `<name>`, and no `depends_on` outside its own profile.
 - Host port: the catalog's host port + 30000. When the server announces its address to clients, tell it the host port.
-- User `yelmer`, password `Fener77!!` where they can be set.
+- User `leyyo` where it can be set (a fixed user of the image stays). Password `foobar`, or the shortest `foobar...` the server accepts where it has a rule (`foobarA1` for SQL Server, `foobar12` for Neo4j, ArcadeDB, MinIO and lldap); the section's Notes in README.md say why. Check a new server's rule (its docs, or by starting it) before picking its password.
 - Write the `host` (and `container`, `web`) comment above it, like the other services.
 - Add its section to the README, in alphabetical order, and its link to the contents: Commands (a one-time step marked "once"), Ports, Urls, Environments, Env (the lines a project's `.env` takes), and Notes or a Warning for its caveats. A one-time step also gets its link in "One-time setup".
 

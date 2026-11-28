@@ -13,8 +13,10 @@
 #   50051 + 30000 is past 65535, is 30051. A container port that the server announces to its
 #   clients (Kafka, Redpanda, the Redis cluster, FTP's passive ports, Couchbase, Neo4j) is told
 #   the new host port.
-# Users: `yelmer` / `Fener77!!` wherever they can be set; a server without authentication in the
-#   tests runs without it here too.
+# Users: `leyyo` wherever a user can be set (a fixed user of the image stays: sa, neo4j, root,
+#   SYS, SYSTEM). Passwords: `foobar`, or the shortest `foobar...` the server accepts where it
+#   asks for more (SQL Server `foobarA1`; Neo4j, ArcadeDB, MinIO, lldap `foobar12`). A server
+#   without authentication in the tests runs without it here too.
 # Data: named volumes `ly-<name>-data` (`ly-<name>-<part>` for several paths); a server that keeps
 #   its data in memory has none. Hand-written configs live in config/<name>/.
 #
@@ -25,7 +27,7 @@ name: ly
 services:
   # ================================================================ Couchbase
 
-  # host:      couchbase://127.0.0.1:41210?network=external  yelmer / Fener77!!
+  # host:      couchbase://127.0.0.1:41210?network=external  leyyo / foobar
   # container: couchbase://ly-couchbase
   # web:       http://localhost:38091
   ly-couchbase:
@@ -42,19 +44,19 @@ services:
       - |
         /entrypoint.sh couchbase-server &
         until curl -sf http://127.0.0.1:8091/ui/index.html > /dev/null; do sleep 3; done
-        if ! curl -sf -u 'yelmer:Fener77!!' http://127.0.0.1:8091/pools/default > /dev/null; then
+        if ! curl -sf -u 'leyyo:foobar' http://127.0.0.1:8091/pools/default > /dev/null; then
           couchbase-cli cluster-init -c 127.0.0.1 \
-            --cluster-username yelmer --cluster-password 'Fener77!!' --cluster-name ly \
+            --cluster-username leyyo --cluster-password 'foobar' --cluster-name ly \
             --cluster-ramsize 2048 --cluster-index-ramsize 512 --cluster-fts-ramsize 512 \
             --services data,index,query,fts
         fi
-        couchbase-cli setting-alternate-address -c 127.0.0.1 -u yelmer -p 'Fener77!!' \
+        couchbase-cli setting-alternate-address -c 127.0.0.1 -u leyyo -p 'foobar' \
           --set --node 127.0.0.1 --hostname 127.0.0.1 \
           --ports mgmt=38091,capi=38092,n1ql=38093,fts=38094,kv=41210
         for bucket in leyyo:1024 leyyo_test:512; do
           name=$${bucket%%:*}
-          if ! curl -sf -u 'yelmer:Fener77!!' "http://127.0.0.1:8091/pools/default/buckets/$$name" > /dev/null; then
-            couchbase-cli bucket-create -c 127.0.0.1 -u yelmer -p 'Fener77!!' \
+          if ! curl -sf -u 'leyyo:foobar' "http://127.0.0.1:8091/pools/default/buckets/$$name" > /dev/null; then
+            couchbase-cli bucket-create -c 127.0.0.1 -u leyyo -p 'foobar' \
               --bucket "$$name" --bucket-type couchbase --bucket-ramsize "$${bucket##*:}" --wait
           fi
         done
@@ -67,8 +69,8 @@ services:
 
   # ================================================================ Redis and Memcached
 
-  # host:      redis://yelmer:Fener77!!@127.0.0.1:36379
-  # container: redis://yelmer:Fener77!!@ly-redis:6379
+  # host:      redis://leyyo:foobar@127.0.0.1:36379
+  # container: redis://leyyo:foobar@ly-redis:6379
   ly-redis:
     image: redis:8
     container_name: ly-redis
@@ -78,11 +80,11 @@ services:
       - --appendonly
       - 'yes'
       - --requirepass
-      - Fener77!!
+      - foobar
       - --user
-      - yelmer
+      - leyyo
       - 'on'
-      - '>Fener77!!'
+      - '>foobar'
       - '~*'
       - '&*'
       - '+@all'
@@ -100,8 +102,8 @@ services:
       RI_REDIS_HOST: ${RI_REDIS_HOST:-ly-redis}
       RI_REDIS_PORT: ${RI_REDIS_PORT:-6379}
       RI_REDIS_ALIAS: ${RI_REDIS_ALIAS:-ly-redis}
-      RI_REDIS_USERNAME: ${RI_REDIS_USERNAME:-yelmer}
-      RI_REDIS_PASSWORD: ${RI_REDIS_PASSWORD:-Fener77!!}
+      RI_REDIS_USERNAME: ${RI_REDIS_USERNAME:-leyyo}
+      RI_REDIS_PASSWORD: ${RI_REDIS_PASSWORD:-foobar}
     ports:
       - 35540:5540
     volumes:
@@ -127,7 +129,7 @@ services:
       - ./config/redis-cluster/redis-cluster.tmpl:/redis-conf/redis-cluster.tmpl:ro
 
   # Twemproxy in front of ly-redis (two shards, one server); start ly-redis too.
-  # host:      redis://:Fener77!!@127.0.0.1:52121  (password only: Twemproxy takes no user name)
+  # host:      redis://:foobar@127.0.0.1:52121  (password only: Twemproxy takes no user name)
   ly-twemproxy:
     image: malexer/twemproxy:latest
     platform: linux/amd64
@@ -202,7 +204,7 @@ services:
     volumes:
       - ly-kafka-test-data:/var/lib/kafka/data
 
-  # web:       http://localhost:38080  (yelmer / Fener77!!); clusters "local" and "test"
+  # web:       http://localhost:38080  (leyyo / foobar); clusters "local" and "test"
   ly-kafka-ui:
     image: ghcr.io/kafbat/kafka-ui:latest
     container_name: ly-kafka-ui
@@ -214,8 +216,8 @@ services:
       KAFKA_CLUSTERS_1_BOOTSTRAPSERVERS: ly-kafka-test:9092
       DYNAMIC_CONFIG_ENABLED: 'true'
       AUTH_TYPE: LOGIN_FORM
-      SPRING_SECURITY_USER_NAME: yelmer
-      SPRING_SECURITY_USER_PASSWORD: Fener77!!
+      SPRING_SECURITY_USER_NAME: leyyo
+      SPRING_SECURITY_USER_PASSWORD: foobar
     ports:
       - 38080:8080
     volumes:
@@ -251,30 +253,30 @@ services:
 
   # ================================================================ Relational databases
 
-  # host:      127.0.0.1:35432  yelmer / Fener77!!  database leyyo_test
+  # host:      127.0.0.1:35432  leyyo / foobar  database leyyo_test
   # container: ly-postgres:5432
   ly-postgres:
     image: postgres:16-alpine
     container_name: ly-postgres
     profiles: [postgres]
     environment:
-      POSTGRES_USER: yelmer
-      POSTGRES_PASSWORD: Fener77!!
+      POSTGRES_USER: leyyo
+      POSTGRES_PASSWORD: foobar
       POSTGRES_DB: leyyo_test
     ports:
       - 35432:5432
     volumes:
       - ly-postgres-data:/var/lib/postgresql/data
 
-  # host:      127.0.0.1:33306  yelmer / Fener77!! (root / Fener77!!)  database leyyo_test
+  # host:      127.0.0.1:33306  leyyo / foobar (root / foobar)  database leyyo_test
   ly-mysql:
     image: mysql:8.4
     container_name: ly-mysql
     profiles: [mysql]
     environment:
-      MYSQL_ROOT_PASSWORD: Fener77!!
-      MYSQL_USER: yelmer
-      MYSQL_PASSWORD: Fener77!!
+      MYSQL_ROOT_PASSWORD: foobar
+      MYSQL_USER: leyyo
+      MYSQL_PASSWORD: foobar
       MYSQL_DATABASE: leyyo_test
     ports:
       - 33306:3306
@@ -283,7 +285,8 @@ services:
 
   # SQL Server 2025 Developer, amd64 (emulated on Apple silicon: heavy, start it alone). The
   # health check creates the database leyyo_test once the server answers.
-  # host:      127.0.0.1:31433  sa / Fener77!!
+  # host:      127.0.0.1:31433  sa / foobarA1 (8+ characters from 3 of upper, lower, digits,
+  #            symbols)
   ly-mssql:
     image: mcr.microsoft.com/mssql/server:2025-latest
     platform: linux/amd64
@@ -293,7 +296,7 @@ services:
     environment:
       ACCEPT_EULA: 'Y'
       MSSQL_PID: Developer
-      MSSQL_SA_PASSWORD: Fener77!!
+      MSSQL_SA_PASSWORD: foobarA1
     healthcheck:
       test:
         - CMD
@@ -304,7 +307,7 @@ services:
         - -U
         - sa
         - -P
-        - Fener77!!
+        - foobarA1
         - -Q
         - IF DB_ID('leyyo_test') IS NULL CREATE DATABASE leyyo_test
       interval: 10s
@@ -317,15 +320,15 @@ services:
       - ly-mssql-data:/var/opt/mssql
 
   # Oracle Database 23ai Free (heavy: start it alone).
-  # host:      127.0.0.1:31521/FREEPDB1  yelmer / Fener77!! (SYS, SYSTEM: Fener77!!)
+  # host:      127.0.0.1:31521/FREEPDB1  leyyo / foobar (SYS, SYSTEM: foobar)
   ly-oracle:
     image: gvenzl/oracle-free:23-slim
     container_name: ly-oracle
     profiles: [oracle]
     environment:
-      ORACLE_PASSWORD: Fener77!!
-      APP_USER: yelmer
-      APP_USER_PASSWORD: Fener77!!
+      ORACLE_PASSWORD: foobar
+      APP_USER: leyyo
+      APP_USER_PASSWORD: foobar
     ports:
       - 31521:1521
     volumes:
@@ -405,14 +408,14 @@ services:
       - ly-mongo-configdb:/data/configdb
 
   # MongoDB Atlas Local: Atlas Search and Vector Search.
-  # host:      mongodb://yelmer:Fener77!!@127.0.0.1:57018/?directConnection=true&authSource=admin
+  # host:      mongodb://leyyo:foobar@127.0.0.1:57018/?directConnection=true&authSource=admin
   ly-mongo-atlas:
     image: mongodb/mongodb-atlas-local:8.0
     container_name: ly-mongo-atlas
     profiles: [mongo-atlas]
     environment:
-      MONGODB_INITDB_ROOT_USERNAME: yelmer
-      MONGODB_INITDB_ROOT_PASSWORD: Fener77!!
+      MONGODB_INITDB_ROOT_USERNAME: leyyo
+      MONGODB_INITDB_ROOT_PASSWORD: foobar
     ports:
       - 57018:27017
     volumes:
@@ -522,14 +525,14 @@ services:
   # ================================================================ Columnar and time series
 
   # host:      http://localhost:38123 (HTTP, web UI /play), native 127.0.0.1:39010
-  #            yelmer / Fener77!!  database leyyo
+  #            leyyo / foobar  database leyyo
   ly-clickhouse:
     image: clickhouse/clickhouse-server:25.8
     container_name: ly-clickhouse
     profiles: [clickhouse]
     environment:
-      CLICKHOUSE_USER: yelmer
-      CLICKHOUSE_PASSWORD: Fener77!!
+      CLICKHOUSE_USER: leyyo
+      CLICKHOUSE_PASSWORD: foobar
       CLICKHOUSE_DB: leyyo
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
     ulimits:
@@ -591,14 +594,14 @@ services:
       - ly-influxdb-data:/var/lib/influxdb3
 
   # TimescaleDB on PostgreSQL 17.
-  # host:      127.0.0.1:35435  yelmer / Fener77!!  database leyyo_test
+  # host:      127.0.0.1:35435  leyyo / foobar  database leyyo_test
   ly-timescale:
     image: timescale/timescaledb:latest-pg17
     container_name: ly-timescale
     profiles: [timescale]
     environment:
-      POSTGRES_USER: yelmer
-      POSTGRES_PASSWORD: Fener77!!
+      POSTGRES_USER: leyyo
+      POSTGRES_PASSWORD: foobar
       POSTGRES_DB: leyyo_test
     ports:
       - 35435:5432
@@ -606,15 +609,15 @@ services:
       - ly-timescale-data:/var/lib/postgresql/data
 
   # QuestDB.
-  # host:      http://127.0.0.1:39002 (web, REST), 127.0.0.1:38812 (PostgreSQL wire, yelmer /
-  #            Fener77!!), 127.0.0.1:39009 (InfluxDB line protocol)
+  # host:      http://127.0.0.1:39002 (web, REST), 127.0.0.1:38812 (PostgreSQL wire, leyyo /
+  #            foobar), 127.0.0.1:39009 (InfluxDB line protocol)
   ly-questdb:
     image: questdb/questdb:latest
     container_name: ly-questdb
     profiles: [questdb]
     environment:
-      QDB_PG_USER: yelmer
-      QDB_PG_PASSWORD: Fener77!!
+      QDB_PG_USER: leyyo
+      QDB_PG_PASSWORD: foobar
     ports:
       - 39002:9000
       - 38812:8812
@@ -674,24 +677,24 @@ services:
     volumes:
       - ly-elasticsearch-data:/usr/share/elasticsearch/data
 
-  # host:      http://localhost:37700  master key Fener77!!
+  # host:      http://localhost:37700  master key foobar
   ly-meilisearch:
     image: getmeili/meilisearch:latest
     container_name: ly-meilisearch
     profiles: [meilisearch]
     environment:
-      MEILI_MASTER_KEY: Fener77!!
+      MEILI_MASTER_KEY: foobar
     ports:
       - 37700:7700
     volumes:
       - ly-meilisearch-data:/meili_data
 
-  # host:      http://localhost:38108  API key Fener77!!
+  # host:      http://localhost:38108  API key foobar
   ly-typesense:
     image: typesense/typesense:29.0
     container_name: ly-typesense
     profiles: [typesense]
-    command: [--data-dir, /data, --api-key=Fener77!!]
+    command: [--data-dir, /data, --api-key=foobar]
     ports:
       - 38108:8108
     volumes:
@@ -744,14 +747,14 @@ services:
       - ly-chroma-data:/data
 
   # PostgreSQL 17 with pgvector.
-  # host:      127.0.0.1:35434  yelmer / Fener77!!  database leyyo_test
+  # host:      127.0.0.1:35434  leyyo / foobar  database leyyo_test
   ly-pgvector:
     image: pgvector/pgvector:pg17
     container_name: ly-pgvector
     profiles: [pgvector]
     environment:
-      POSTGRES_USER: yelmer
-      POSTGRES_PASSWORD: Fener77!!
+      POSTGRES_USER: leyyo
+      POSTGRES_PASSWORD: foobar
       POSTGRES_DB: leyyo_test
     ports:
       - 35434:5432
@@ -818,13 +821,14 @@ services:
   # ================================================================ Graph databases
 
   # Neo4j 5 Community; the advertised addresses carry the host ports (neo4j:// routes by them).
-  # host:      neo4j://127.0.0.1:37687  neo4j / Fener77!!  browser http://localhost:37474
+  # host:      neo4j://127.0.0.1:37687  neo4j / foobar12 (Neo4j 5: 8+ characters)
+  #            browser http://localhost:37474
   ly-neo4j:
     image: neo4j:5
     container_name: ly-neo4j
     profiles: [neo4j]
     environment:
-      NEO4J_AUTH: neo4j/Fener77!!
+      NEO4J_AUTH: neo4j/foobar12
       NEO4J_server_bolt_advertised__address: localhost:37687
       NEO4J_server_http_advertised__address: localhost:37474
     ports:
@@ -835,14 +839,14 @@ services:
       - ly-neo4j-logs:/logs
 
   # Memgraph. A named volume starts with the image's own /etc/memgraph, so no copy step.
-  # host:      bolt://127.0.0.1:37688  yelmer / Fener77!!  log stream 37444
+  # host:      bolt://127.0.0.1:37688  leyyo / foobar  log stream 37444
   ly-memgraph:
     image: memgraph/memgraph:latest
     container_name: ly-memgraph
     profiles: [memgraph]
     environment:
-      MEMGRAPH_USER: yelmer
-      MEMGRAPH_PASSWORD: Fener77!!
+      MEMGRAPH_USER: leyyo
+      MEMGRAPH_PASSWORD: foobar
     ports:
       - 37688:7687
       - 37444:7444
@@ -863,13 +867,13 @@ services:
     volumes:
       - ly-dgraph-data:/dgraph
 
-  # host:      http://127.0.0.1:38529  root / Fener77!!
+  # host:      http://127.0.0.1:38529  root / foobar
   ly-arangodb:
     image: arangodb:3.12
     container_name: ly-arangodb
     profiles: [arangodb]
     environment:
-      ARANGO_ROOT_PASSWORD: Fener77!!
+      ARANGO_ROOT_PASSWORD: foobar
     ports:
       - 38529:8529
     volumes:
@@ -877,13 +881,13 @@ services:
       - ly-arangodb-apps:/var/lib/arangodb3-apps
 
   # ArcadeDB with the database kg. Named volumes start with the image's own config.
-  # host:      http://127.0.0.1:32480 (HTTP, Studio)  binary 32424  root / Fener77!!
+  # host:      http://127.0.0.1:32480 (HTTP, Studio)  binary 32424  root / foobar12 (8+ characters)
   ly-arcadedb:
     image: arcadedata/arcadedb:latest
     container_name: ly-arcadedb
     profiles: [arcadedb]
     environment:
-      JAVA_OPTS: -Darcadedb.server.rootPassword=Fener77!! -Darcadedb.server.defaultDatabases=kg[root]
+      JAVA_OPTS: -Darcadedb.server.rootPassword=foobar12 -Darcadedb.server.defaultDatabases=kg[root]
     ports:
       - 32480:2480
       - 32424:2424
@@ -917,7 +921,8 @@ services:
 
   # MinIO, a community fork (MinIO's own images can no longer be pulled, and its later releases
   # dropped the console's user, group and policy management, which this fork keeps).
-  # host:      http://localhost:39000 (S3)  console http://localhost:39001  yelmer / Fener77!!
+  # host:      http://localhost:39000 (S3)  console http://localhost:39001  leyyo / foobar12
+  #            (MinIO: a password of 8+ characters)
   # container: http://ly-minio:9000
   ly-minio:
     image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
@@ -925,8 +930,8 @@ services:
     profiles: [minio]
     command: [server, /data, --console-address, ':9001']
     environment:
-      MINIO_ROOT_USER: yelmer
-      MINIO_ROOT_PASSWORD: Fener77!!
+      MINIO_ROOT_USER: leyyo
+      MINIO_ROOT_PASSWORD: foobar12
     ports:
       - 39000:9000
       - 39001:9001
@@ -960,7 +965,7 @@ services:
       - ly-garage-data:/var/lib/garage
       - ./config/garage/garage.toml:/etc/garage.toml:ro
 
-  # SeaweedFS with its S3 gateway; identities in config/seaweedfs/s3.json (yelmer / Fener77!!).
+  # SeaweedFS with its S3 gateway; identities in config/seaweedfs/s3.json (leyyo / foobar).
   # host:      http://localhost:38333 (S3)  master and web UI http://localhost:39333
   ly-seaweedfs:
     image: chrislusf/seaweedfs:latest
@@ -976,7 +981,7 @@ services:
 
   # Ceph demo with the RADOS Gateway (S3), amd64 (heavy).
   # host:      http://127.0.0.1:38088 (by IP: RGW reads an unknown host name as a bucket)
-  #            yelmer / Fener77!!
+  #            leyyo / foobar
   ly-ceph:
     image: quay.io/ceph/demo:latest
     platform: linux/amd64
@@ -986,9 +991,9 @@ services:
       MON_IP: 127.0.0.1
       CEPH_PUBLIC_NETWORK: 0.0.0.0/0
       DEMO_DAEMONS: osd,rgw
-      CEPH_DEMO_UID: yelmer
-      CEPH_DEMO_ACCESS_KEY: yelmer
-      CEPH_DEMO_SECRET_KEY: Fener77!!
+      CEPH_DEMO_UID: leyyo
+      CEPH_DEMO_ACCESS_KEY: leyyo
+      CEPH_DEMO_SECRET_KEY: foobar
     ports:
       - 38088:8080
     volumes:
@@ -998,15 +1003,15 @@ services:
   # ================================================================ Messaging
 
   # RabbitMQ 4 with the management UI.
-  # host:      amqp://yelmer:Fener77!!@127.0.0.1:35672  web http://localhost:45672
+  # host:      amqp://leyyo:foobar@127.0.0.1:35672  web http://localhost:45672
   ly-rabbitmq:
     image: rabbitmq:4-management
     container_name: ly-rabbitmq
     hostname: ly-rabbitmq
     profiles: [rabbitmq]
     environment:
-      RABBITMQ_DEFAULT_USER: yelmer
-      RABBITMQ_DEFAULT_PASS: Fener77!!
+      RABBITMQ_DEFAULT_USER: leyyo
+      RABBITMQ_DEFAULT_PASS: foobar
     ports:
       - 35672:5672
       - 45672:15672
@@ -1077,7 +1082,7 @@ services:
       - ly-pubsub-emulator-data:/data
 
   # Eclipse Mosquitto 2 (MQTT 5); config and password file in config/mosquitto/.
-  # host:      mqtt://127.0.0.1:31883  yelmer / Fener77!!
+  # host:      mqtt://127.0.0.1:31883  leyyo / foobar
   ly-mosquitto:
     image: eclipse-mosquitto:2
     container_name: ly-mosquitto
@@ -1132,7 +1137,8 @@ services:
   # ================================================================ Directory, legacy systems, scanning
 
   # lldap; test users in config/ldap/user-configs (created once, see README.md).
-  # host:      ldap://127.0.0.1:33890  uid=yelmer,ou=people,dc=example,dc=com / Fener77!!
+  # host:      ldap://127.0.0.1:33890  uid=leyyo,ou=people,dc=example,dc=com / foobar12
+  #            (lldap: passwords of 8+ characters; the test users too)
   #            web http://localhost:47170
   ly-ldap:
     image: lldap/lldap:stable
@@ -1140,9 +1146,9 @@ services:
     profiles: [ldap]
     environment:
       LLDAP_LDAP_BASE_DN: dc=example,dc=com
-      LLDAP_LDAP_USER_DN: yelmer
-      LLDAP_LDAP_USER_PASS: Fener77!!
-      LLDAP_JWT_SECRET: Fener77!!
+      LLDAP_LDAP_USER_DN: leyyo
+      LLDAP_LDAP_USER_PASS: foobar12
+      LLDAP_JWT_SECRET: foobar
     ports:
       - 33890:3890
       - 47170:17170
@@ -1151,7 +1157,7 @@ services:
       - ./config/ldap/user-configs:/bootstrap/user-configs:ro
 
   # OpenSSH server (SSH and SFTP).
-  # host:      127.0.0.1:32222  yelmer / Fener77!!
+  # host:      127.0.0.1:32222  leyyo / foobar
   ly-openssh:
     image: lscr.io/linuxserver/openssh-server:latest
     container_name: ly-openssh
@@ -1161,8 +1167,8 @@ services:
       PUID: 1000
       PGID: 1000
       TZ: Etc/UTC
-      USER_NAME: yelmer
-      USER_PASSWORD: Fener77!!
+      USER_NAME: leyyo
+      USER_PASSWORD: foobar
       PASSWORD_ACCESS: 'true'
       SUDO_ACCESS: 'false'
     ports:
@@ -1172,13 +1178,13 @@ services:
 
   # vsftpd, plain FTP, passive mode. The passive ports are the same inside and outside, since
   # the server announces them.
-  # host:      ftp://127.0.0.1:32121  yelmer / Fener77!!  passive 51000-51010
+  # host:      ftp://127.0.0.1:32121  leyyo / foobar  passive 51000-51010
   ly-ftp:
     image: delfer/alpine-ftp-server
     container_name: ly-ftp
     profiles: [ftp]
     environment:
-      USERS: yelmer|Fener77!!|/ftp/yelmer
+      USERS: leyyo|foobar|/ftp/leyyo
       ADDRESS: 127.0.0.1
       MIN_PORT: 51000
       MAX_PORT: 51010
@@ -1186,10 +1192,10 @@ services:
       - 32121:21
       - 51000-51010:51000-51010
     volumes:
-      - ly-ftp-data:/ftp/yelmer
+      - ly-ftp-data:/ftp/leyyo
 
-  # GreenMail: SMTP, IMAP and IMAPS for yelmer@localhost, in memory only.
-  # host:      127.0.0.1:33025 (SMTP), 33143 (IMAP), 33993 (IMAPS)  yelmer / Fener77!!
+  # GreenMail: SMTP, IMAP and IMAPS for leyyo@localhost, in memory only.
+  # host:      127.0.0.1:33025 (SMTP), 33143 (IMAP), 33993 (IMAPS)  leyyo / foobar
   ly-greenmail:
     image: greenmail/standalone:2.1.15
     container_name: ly-greenmail
@@ -1197,7 +1203,7 @@ services:
     environment:
       GREENMAIL_OPTS: >-
         -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.setup.test.imaps
-        -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=yelmer:Fener77!!@localhost
+        -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=leyyo:foobar@localhost
         -Dgreenmail.verbose=false
     ports:
       - 33025:3025

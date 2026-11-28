@@ -1,6 +1,6 @@
 # test-containers
 
-The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use these `ly-*` containers; samet-it and impala keep the `my-*` containers of the global catalog (`~/projects/manage/docker/README.md`). A server missing here is used from the global catalog until it is added.
+The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use these `ly-*` containers; samet-it and impala keep the `my-*` containers of the global catalog (`~/projects/manage/docker/README.md`). A server missing here is used from the global catalog until it is added. 71 servers, 72 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and has no section of its own.
 
 [docs/values.md](docs/values.md) · [docs/development.md](docs/development.md)
 
@@ -9,7 +9,7 @@ The leyyo catalog of test containers: every server that a leyyo project runs or 
 - **Names.** Every service, container, volume and image built here starts with `ly-`; the compose project is `ly`. Each service has a profile named after it without `ly-` (`ly-postgres` -> `postgres`); `ly-milvus` and `ly-milvus-etcd` share `milvus`. The section headings below are the profile names, with the image.
 - **Ports.** The host port of a `ly-*` container is the host port of the server's `my-*` container in the global catalog plus **30000** (`my-postgres` 5432 -> `ly-postgres` 35432, `my-couchbase` 11210 -> 41210). So the `ly-*` ports never collide with a port of the global catalog nor with the local ports of applications (4200–4299, 6006, 7100–7299), and a `ly-*` container runs side by side with the `my-*` container of the same server. The one exception: `ly-weaviate`'s gRPC port, 50051 + 30000 is past 65535, is **30051**. A port that falls in macOS's dynamic range is noted in its section.
 - **Announced ports.** A server that tells its clients where to connect is told the host port; its section says so.
-- **Users.** `yelmer` / `Fener77!!` wherever they can be set; a fixed user is named. A server whose tests run without authentication runs without it here too.
+- **Users.** The user is `leyyo` wherever it can be set; a fixed user of the image is named (`sa`, `neo4j`, `root`, `SYS`, `SYSTEM`). The password is `foobar`, or, where the server asks for more, the shortest `foobar...` it accepts: `foobarA1` for SQL Server, `foobar12` for Neo4j, ArcadeDB, MinIO and lldap; the section's Notes give the server's rule. Keys fixed by an image (Azurite, the Cosmos DB emulator) stay as they are. A server whose tests run without authentication runs without it here too.
 - **Hosts.** The env values use `127.0.0.1` where the global catalog has it (`localhost` may resolve to `::1`).
 - **Versions.** The global catalog's version of each server.
 - **Data.** Named volumes `ly-<name>-data` (`ly-<name>-<part>` for several paths). A server "in memory only" has none, and a restart starts it empty. Hand-written configs live in `config/<name>/` ([docs/values.md](docs/values.md#config-files)).
@@ -122,7 +122,7 @@ A container on the stack's network (`ly_default`) uses the service name and the 
 docker compose -f test-containers/compose.yaml --profile arangodb up -d
 docker compose -f test-containers/compose.yaml --profile arangodb stop
 docker compose -f test-containers/compose.yaml logs -f ly-arangodb
-docker exec -it ly-arangodb arangosh --server.password 'Fener77!!'
+docker exec -it ly-arangodb arangosh --server.password foobar
 ```
 ### Ports
 - 38529: HTTP API and web UI (-> 8529 in the container)
@@ -130,7 +130,7 @@ docker exec -it ly-arangodb arangosh --server.password 'Fener77!!'
 - [127.0.0.1:38529](http://127.0.0.1:38529) -- web UI and HTTP API
 ### Environments
 - USERNAME: `root` (fixed)
-- PASSWORD: `Fener77!!`
+- PASSWORD: `foobar`
 - DATABASE: `_system`
 ### Env
 ```dotenv
@@ -138,7 +138,7 @@ docker exec -it ly-arangodb arangosh --server.password 'Fener77!!'
 GRAPHDB_ARANGO_URL=http://127.0.0.1:38529
 GRAPHDB_ARANGO_DATABASE=_system
 GRAPHDB_ARANGO_USER=root
-GRAPHDB_ARANGO_PASSWORD=Fener77!!
+GRAPHDB_ARANGO_PASSWORD=foobar
 ```
 
 ## arcadedb (arcadedata/arcadedb:latest)
@@ -156,7 +156,7 @@ docker compose -f test-containers/compose.yaml logs -f ly-arcadedb
 - [127.0.0.1:32424](http://127.0.0.1:32424) -- binary protocol (TCP, not HTTP)
 ### Environments
 - USERNAME: `root` (fixed)
-- PASSWORD: `Fener77!!`
+- PASSWORD: `foobar12`
 - DATABASE: `kg`
 ### Env
 ```dotenv
@@ -164,10 +164,11 @@ docker compose -f test-containers/compose.yaml logs -f ly-arcadedb
 GRAPHDB_ARCADE_URL=http://127.0.0.1:32480
 GRAPHDB_ARCADE_DATABASE=kg
 GRAPHDB_ARCADE_USER=root
-GRAPHDB_ARCADE_PASSWORD=Fener77!!
+GRAPHDB_ARCADE_PASSWORD=foobar12
 ```
 ### Notes
 - Creates the database `kg` on start. Named volumes start with the image's own config, so no copy step is needed.
+- The password is `foobar12`, not `foobar`: ArcadeDB refuses a root password shorter than 8 characters and does not start.
 
 ## aspire-dashboard (mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5)
 ### Commands
@@ -197,6 +198,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:48890
 # OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 ```
 ### Notes
+- A tool for the developer: no project's tests need it; a running leyyo service sends it telemetry only when its `.env` points `OTEL_EXPORTER_OTLP_ENDPOINT` here.
 - Aspire Dashboard 13.6: traces, logs and metrics over OTLP, no login.
 - In memory only: a restart starts empty.
 
@@ -302,15 +304,15 @@ docker compose -f test-containers/compose.yaml logs -f ly-ceph
 ### Urls
 - [127.0.0.1:38088](http://127.0.0.1:38088) -- S3 API (no web UI)
 ### Environments
-- USERNAME (access key): `yelmer`
-- PASSWORD (secret key): `Fener77!!`
+- USERNAME (access key): `leyyo`
+- PASSWORD (secret key): `foobar`
 - BUCKET: `leyyo-test`
 ### Env
 ```dotenv
 # bucket-mono
 BUCKET_CEPH_ENDPOINT=http://127.0.0.1:38088
-BUCKET_CEPH_ACCESS_KEY_ID=yelmer
-BUCKET_CEPH_SECRET_ACCESS_KEY=Fener77!!
+BUCKET_CEPH_ACCESS_KEY_ID=leyyo
+BUCKET_CEPH_SECRET_ACCESS_KEY=foobar
 BUCKET_CEPH_NAME=leyyo-test
 ```
 ### Notes
@@ -370,7 +372,7 @@ SCANNER_CLAMAV_PORT=33310
 docker compose -f test-containers/compose.yaml --profile clickhouse up -d
 docker compose -f test-containers/compose.yaml --profile clickhouse stop
 docker compose -f test-containers/compose.yaml logs -f ly-clickhouse
-docker exec -it ly-clickhouse clickhouse-client --user yelmer --password 'Fener77!!' --database leyyo
+docker exec -it ly-clickhouse clickhouse-client --user leyyo --password foobar --database leyyo
 ```
 ### Ports
 - 38123: HTTP interface and web UI (-> 8123 in the container)
@@ -380,15 +382,15 @@ docker exec -it ly-clickhouse clickhouse-client --user yelmer --password 'Fener7
 - [localhost:38123](http://localhost:38123) -- HTTP interface
 - [127.0.0.1:39010](http://127.0.0.1:39010) -- native protocol (TCP, not HTTP)
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
 - DATABASE: `leyyo`
 ### Env
 ```dotenv
 # columnar-mono
 COLUMNAR_CLICKHOUSE_URL=http://localhost:38123
-COLUMNAR_CLICKHOUSE_USER=yelmer
-COLUMNAR_CLICKHOUSE_PASSWORD=Fener77!!
+COLUMNAR_CLICKHOUSE_USER=leyyo
+COLUMNAR_CLICKHOUSE_PASSWORD=foobar
 COLUMNAR_CLICKHOUSE_DATABASE=leyyo
 ```
 ### Notes
@@ -459,7 +461,7 @@ DOCUMENT_COSMOS_DATABASE=leyyo_test
 docker compose -f test-containers/compose.yaml --profile couchbase up -d
 docker compose -f test-containers/compose.yaml --profile couchbase stop
 docker compose -f test-containers/compose.yaml logs -f ly-couchbase
-docker exec -it ly-couchbase cbq -e couchbase://localhost -u yelmer -p 'Fener77!!'
+docker exec -it ly-couchbase cbq -e couchbase://localhost -u leyyo -p foobar
 ```
 ### Ports
 - 38091: web UI and REST API (-> 8091 in the container)
@@ -475,23 +477,23 @@ docker exec -it ly-couchbase cbq -e couchbase://localhost -u yelmer -p 'Fener77!
 - [localhost:38093](http://localhost:38093) -- query service REST
 - [127.0.0.1:41210](http://127.0.0.1:41210) -- data service (Couchbase binary protocol, not HTTP): `couchbase://127.0.0.1:41210?network=external`
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
 - CLUSTER: `ly`
 - BUCKETS: `leyyo` (the projects), `leyyo_test` (the tests)
 ### Env
 ```dotenv
 # document-mono (DocumentCouchbaseConfig); entity-mono
 DOCUMENT_COUCHBASE_URL=couchbase://127.0.0.1:41210?network=external
-DOCUMENT_COUCHBASE_USERNAME=yelmer
-DOCUMENT_COUCHBASE_PASSWORD=Fener77!!
+DOCUMENT_COUCHBASE_USERNAME=leyyo
+DOCUMENT_COUCHBASE_PASSWORD=foobar
 DOCUMENT_COUCHBASE_BUCKET=leyyo_test
 
 # vector-mono (the other keys fall back to DOCUMENT_COUCHBASE_*)
-VECTOR_COUCHBASE_PASSWORD=Fener77!!
+VECTOR_COUCHBASE_PASSWORD=foobar
 
 # search-mono (the other keys fall back to DOCUMENT_COUCHBASE_*, the password does not)
-SEARCH_COUCHBASE_PASSWORD=Fener77!!
+SEARCH_COUCHBASE_PASSWORD=foobar
 ```
 ### Notes
 - Every start sets up the cluster `ly` when it is missing (data, index, query, search), sets the alternate address (the host ports) and creates a missing bucket: `leyyo` (1024 MB) for the projects, `leyyo_test` (512 MB) for their tests. The projects create their scopes, collections and indexes.
@@ -652,7 +654,7 @@ docker compose -f test-containers/compose.yaml --profile ftp stop
 docker compose -f test-containers/compose.yaml logs -f ly-ftp
 
 # once, after the first start: the tests' root folder
-docker exec ly-ftp sh -c 'mkdir -p /ftp/yelmer/leyyo && chown yelmer /ftp/yelmer/leyyo'
+docker exec ly-ftp sh -c 'mkdir -p /ftp/leyyo/leyyo && chown leyyo /ftp/leyyo/leyyo'
 ```
 ### Ports
 - 32121: FTP control (-> 21 in the container)
@@ -660,16 +662,16 @@ docker exec ly-ftp sh -c 'mkdir -p /ftp/yelmer/leyyo && chown yelmer /ftp/yelmer
 ### Urls
 - [127.0.0.1:32121](http://127.0.0.1:32121) -- FTP (not HTTP): `ftp://127.0.0.1:32121`
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
-- ROOT: `leyyo` (in `/ftp/yelmer`)
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
+- ROOT: `leyyo` (in `/ftp/leyyo`)
 ### Env
 ```dotenv
 # legacy-mono
 LEGACY_FTP_HOST=127.0.0.1
 LEGACY_FTP_PORT=32121
-LEGACY_FTP_USER=yelmer
-LEGACY_FTP_PASSWORD=Fener77!!
+LEGACY_FTP_USER=leyyo
+LEGACY_FTP_PASSWORD=foobar
 LEGACY_FTP_ROOT=leyyo
 ```
 ### Notes
@@ -689,9 +691,9 @@ docker compose -f test-containers/compose.yaml logs -f ly-garage
 docker exec ly-garage /garage status
 docker exec ly-garage /garage layout assign -z dc1 -c 1G <node id>
 docker exec ly-garage /garage layout apply --version 1
-docker exec ly-garage /garage key import --yes -n yelmer GK2906f9a4ea773e98d84e9d04 1320475ef66332e7c83328adad3292986adc21a0c5da819ee10232ed9e666219
+docker exec ly-garage /garage key import --yes -n leyyo GK2906f9a4ea773e98d84e9d04 1320475ef66332e7c83328adad3292986adc21a0c5da819ee10232ed9e666219
 docker exec ly-garage /garage bucket create leyyo-test
-docker exec ly-garage /garage bucket allow --read --write --owner leyyo-test --key yelmer
+docker exec ly-garage /garage bucket allow --read --write --owner leyyo-test --key leyyo
 ```
 ### Ports
 - 33900: S3 API (-> 3900 in the container)
@@ -700,7 +702,7 @@ docker exec ly-garage /garage bucket allow --read --write --owner leyyo-test --k
 - [localhost:33900](http://localhost:33900) -- S3 API, region `garage`
 - [localhost:33903/health](http://localhost:33903/health) -- admin API health
 ### Environments
-- USERNAME (access key): `GK2906f9a4ea773e98d84e9d04` (key name `yelmer`)
+- USERNAME (access key): `GK2906f9a4ea773e98d84e9d04` (key name `leyyo`)
 - PASSWORD (secret key): `1320475ef66332e7c83328adad3292986adc21a0c5da819ee10232ed9e666219`
 - REGION: `garage`
 - BUCKET: `leyyo-test`
@@ -715,7 +717,7 @@ BUCKET_GARAGE_NAME=leyyo-test
 ```
 ### Notes
 - Config in `config/garage/garage.toml` (sqlite, replication 1, S3 on 3900, admin on 3903).
-- Garage needs `GK` + 24 hex digits as the key id and a 64-digit secret, so `yelmer` / `Fener77!!` can't be used: the key of Environments is imported with the name `yelmer`.
+- Garage needs `GK` + 24 hex digits as the key id and a 64-digit secret, so `leyyo` / `foobar` can't be used: the key of Environments is imported with the name `leyyo`.
 ### Warning
 - Needs a step once, after its first start (the commands marked "once" above); without it Garage has no layout, key or bucket and refuses every request.
 
@@ -735,19 +737,19 @@ docker compose -f test-containers/compose.yaml logs -f ly-greenmail
 - [127.0.0.1:33143](http://127.0.0.1:33143) -- IMAP (TCP, not HTTP)
 - [127.0.0.1:33993](http://127.0.0.1:33993) -- IMAPS (TLS, not HTTP)
 ### Environments
-- USERNAME: `yelmer` (`yelmer@localhost`)
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo` (`leyyo@localhost`)
+- PASSWORD: `foobar`
 ### Env
 ```dotenv
 # legacy-mono (the tests relax TLS for the self-signed certificate)
 LEGACY_IMAP_HOST=127.0.0.1
 LEGACY_IMAP_PORT=33993
 LEGACY_IMAP_SECURE=true
-LEGACY_IMAP_USER=yelmer
-LEGACY_IMAP_PASSWORD=Fener77!!
+LEGACY_IMAP_USER=leyyo
+LEGACY_IMAP_PASSWORD=foobar
 ```
 ### Notes
-- SMTP, IMAP and IMAPS for `yelmer@localhost`; IMAPS has a self-signed certificate (the tests relax TLS).
+- SMTP, IMAP and IMAPS for `leyyo@localhost`; IMAPS has a self-signed certificate (the tests relax TLS).
 - In memory only: a restart starts empty.
 
 ## gremlin (tinkerpop/gremlin-server:3.7.3)
@@ -843,7 +845,7 @@ docker exec -it ly-influxdb influxdb3 show databases
 # timeseries-mono
 TIMESERIES_INFLUX_HOST=http://127.0.0.1:38181
 TIMESERIES_INFLUX_DATABASE=leyyo
-TIMESERIES_INFLUX_TOKEN=Fener77!!
+TIMESERIES_INFLUX_TOKEN=foobar
 ```
 ### Notes
 - InfluxDB 3 Core without authentication: any token.
@@ -908,8 +910,8 @@ docker compose -f test-containers/compose.yaml logs -f ly-kafka-ui
 ### Urls
 - [localhost:38080](http://localhost:38080) -- Kafka UI
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
 ### Env
 ```dotenv
 # optional, in test-containers/.env of this stack (not a project's .env): the first cluster
@@ -917,6 +919,7 @@ docker compose -f test-containers/compose.yaml logs -f ly-kafka-ui
 # KAFKA_UI_CLUSTER_NAME=local
 ```
 ### Notes
+- A tool for the developer; no project reads its keys.
 - Clusters `local` (`ly-kafka`, or the brokers of `KAFKA_UI_BROKERS`) and `test` (`ly-kafka-test`).
 
 ## ldap (lldap/lldap:stable)
@@ -927,7 +930,7 @@ docker compose -f test-containers/compose.yaml --profile ldap stop
 docker compose -f test-containers/compose.yaml logs -f ly-ldap
 
 # once, after the first start (again after changing the users): the test users
-docker exec -e LLDAP_ADMIN_USERNAME=yelmer -e 'LLDAP_ADMIN_PASSWORD=Fener77!!' ly-ldap /app/bootstrap.sh
+docker exec -e LLDAP_ADMIN_USERNAME=leyyo -e LLDAP_ADMIN_PASSWORD=foobar12 ly-ldap /app/bootstrap.sh
 ```
 ### Ports
 - 33890: LDAP (-> 3890 in the container)
@@ -936,20 +939,21 @@ docker exec -e LLDAP_ADMIN_USERNAME=yelmer -e 'LLDAP_ADMIN_PASSWORD=Fener77!!' l
 - [localhost:47170](http://localhost:47170) -- web UI
 - [127.0.0.1:33890](http://127.0.0.1:33890) -- LDAP (TCP, not HTTP): `ldap://127.0.0.1:33890`
 ### Environments
-- USERNAME: `yelmer` (bind DN `uid=yelmer,ou=people,dc=example,dc=com`)
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo` (bind DN `uid=leyyo,ou=people,dc=example,dc=com`)
+- PASSWORD: `foobar12`
 - BASE DN: `dc=example,dc=com`
-- TEST USERS: `ahmet`, `ali`, `ayse`, `can`, `elif`, `fatma`, `mehmet`, `zeynep` (`Fener77!!`)
+- TEST USERS: `ahmet`, `ali`, `ayse`, `can`, `elif`, `fatma`, `mehmet`, `zeynep` (`foobar12`)
 ### Env
 ```dotenv
 # legacy-mono (@leyyo/legacy-ldap; its tests use the test user ali)
 LEGACY_LDAP_URL=ldap://127.0.0.1:33890
-LEGACY_LDAP_BIND_DN=uid=yelmer,ou=people,dc=example,dc=com
-LEGACY_LDAP_PASSWORD=Fener77!!
+LEGACY_LDAP_BIND_DN=uid=leyyo,ou=people,dc=example,dc=com
+LEGACY_LDAP_PASSWORD=foobar12
 LEGACY_LDAP_BASE_DN=dc=example,dc=com
 ```
 ### Notes
-- lldap; the test users of `config/ldap/user-configs` all have the password `Fener77!!`.
+- lldap; the test users of `config/ldap/user-configs` all have the password `foobar12`.
+- The passwords are `foobar12`, not `foobar`: lldap stops at start when the admin password is shorter than 8 characters, and its bootstrap refuses such a password for the test users. The JWT secret is `foobar` (no rule).
 ### Warning
 - Needs a step once, after its first start (the commands marked "once" above); without it the test users don't exist. Run it again after changing the users.
 
@@ -1023,12 +1027,12 @@ docker compose -f test-containers/compose.yaml logs -f ly-meilisearch
 - [localhost:37700/health](http://localhost:37700/health) -- health
 ### Environments
 - USERNAME: `<empty>`
-- PASSWORD (master key): `Fener77!!`
+- PASSWORD (master key): `foobar`
 ### Env
 ```dotenv
 # search-mono
 SEARCH_MEILI_URL=http://localhost:37700
-SEARCH_MEILI_API_KEY=Fener77!!
+SEARCH_MEILI_API_KEY=foobar
 ```
 
 ## memcached (memcached:1.6)
@@ -1068,14 +1072,14 @@ docker compose -f test-containers/compose.yaml logs -f ly-memgraph
 - [127.0.0.1:37688](http://127.0.0.1:37688) -- Bolt (TCP, not HTTP): `bolt://127.0.0.1:37688`
 - [127.0.0.1:37444](http://127.0.0.1:37444) -- log stream (WebSocket)
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
 ### Env
 ```dotenv
 # graphdb-mono
 GRAPHDB_MEMGRAPH_URL=bolt://127.0.0.1:37688
-GRAPHDB_MEMGRAPH_USER=yelmer
-GRAPHDB_MEMGRAPH_PASSWORD=Fener77!!
+GRAPHDB_MEMGRAPH_USER=leyyo
+GRAPHDB_MEMGRAPH_PASSWORD=foobar
 ```
 ### Notes
 - A named volume starts with the image's own `/etc/memgraph`, so no copy step is needed.
@@ -1123,31 +1127,32 @@ docker compose -f test-containers/compose.yaml logs -f ly-minio
 - [localhost:39000](http://localhost:39000) -- S3 API
 - [localhost:39000/minio/health/live](http://localhost:39000/minio/health/live) -- health
 ### Environments
-- USERNAME (access key): `yelmer`
-- PASSWORD (secret key): `Fener77!!`
+- USERNAME (access key): `leyyo`
+- PASSWORD (secret key): `foobar12`
 - BUCKETS: `leyyo-test` (bucket-mono), `leyyo-scanner-test` (scanner-mono)
 ### Env
 ```dotenv
 # bucket-mono (the suite creates the bucket; the generic S3 driver's keys too)
 BUCKET_MINIO_ENDPOINT=http://localhost:39000
-BUCKET_MINIO_ACCESS_KEY_ID=yelmer
-BUCKET_MINIO_SECRET_ACCESS_KEY=Fener77!!
+BUCKET_MINIO_ACCESS_KEY_ID=leyyo
+BUCKET_MINIO_SECRET_ACCESS_KEY=foobar12
 BUCKET_MINIO_NAME=leyyo-test
 BUCKET_S3_ENDPOINT=http://localhost:39000
-BUCKET_S3_ACCESS_KEY_ID=yelmer
-BUCKET_S3_SECRET_ACCESS_KEY=Fener77!!
+BUCKET_S3_ACCESS_KEY_ID=leyyo
+BUCKET_S3_SECRET_ACCESS_KEY=foobar12
 BUCKET_S3_NAME=leyyo-test
 
 # scanner-mono (the tests create the bucket)
 SCANNER_AWS_ENDPOINT=http://localhost:39000
 SCANNER_AWS_FORCE_PATH_STYLE=true
 SCANNER_AWS_REGION=us-east-1
-SCANNER_AWS_ACCESS_KEY_ID=yelmer
-SCANNER_AWS_SECRET_ACCESS_KEY=Fener77!!
+SCANNER_AWS_ACCESS_KEY_ID=leyyo
+SCANNER_AWS_SECRET_ACCESS_KEY=foobar12
 SCANNER_AWS_BUCKET=leyyo-scanner-test
 ```
 ### Notes
 - A community fork: MinIO's own images can no longer be pulled, and its later releases dropped the console's user, group and policy management, which this fork keeps (see [docs/development.md](docs/development.md#pinned-images)).
+- The password is `foobar12`, not `foobar`: MinIO stops at start unless `MINIO_ROOT_PASSWORD` has at least 8 characters (and `MINIO_ROOT_USER` at least 3).
 - The suites create their buckets.
 
 ## mongo (mongo:8)
@@ -1191,24 +1196,24 @@ BUCKET_GRIDFS_DATABASE=leyyo_test
 docker compose -f test-containers/compose.yaml --profile mongo-atlas up -d
 docker compose -f test-containers/compose.yaml --profile mongo-atlas stop
 docker compose -f test-containers/compose.yaml logs -f ly-mongo-atlas
-docker exec -it ly-mongo-atlas mongosh -u yelmer -p 'Fener77!!' --authenticationDatabase admin leyyo_test
+docker exec -it ly-mongo-atlas mongosh -u leyyo -p foobar --authenticationDatabase admin leyyo_test
 ```
 ### Ports
 - 57018: MongoDB (-> 27017 in the container)
 ### Urls
-- [127.0.0.1:57018](http://127.0.0.1:57018) -- MongoDB wire protocol (TCP, no web UI): `mongodb://yelmer:Fener77!!@127.0.0.1:57018/?directConnection=true&authSource=admin`
+- [127.0.0.1:57018](http://127.0.0.1:57018) -- MongoDB wire protocol (TCP, no web UI): `mongodb://leyyo:foobar@127.0.0.1:57018/?directConnection=true&authSource=admin`
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
 - DATABASE: `leyyo_test` (users in `admin`)
 ### Env
 ```dotenv
 # search-mono (Atlas Search)
-SEARCH_MONGO_URL=mongodb://yelmer:Fener77!!@127.0.0.1:57018/?directConnection=true&authSource=admin
+SEARCH_MONGO_URL=mongodb://leyyo:foobar@127.0.0.1:57018/?directConnection=true&authSource=admin
 SEARCH_MONGO_DATABASE=leyyo_test
 
 # vector-mono
-VECTOR_MONGO_URL=mongodb://yelmer:Fener77!!@127.0.0.1:57018/?directConnection=true&authSource=admin
+VECTOR_MONGO_URL=mongodb://leyyo:foobar@127.0.0.1:57018/?directConnection=true&authSource=admin
 VECTOR_MONGO_DATABASE=leyyo_test
 ```
 ### Notes
@@ -1221,29 +1226,29 @@ VECTOR_MONGO_DATABASE=leyyo_test
 docker compose -f test-containers/compose.yaml --profile mosquitto up -d
 docker compose -f test-containers/compose.yaml --profile mosquitto stop
 docker compose -f test-containers/compose.yaml logs -f ly-mosquitto
-docker exec -it ly-mosquitto mosquitto_sub -u yelmer -P 'Fener77!!' -t '#' -v
+docker exec -it ly-mosquitto mosquitto_sub -u leyyo -P foobar -t '#' -v
 ```
 ### Ports
 - 31883: MQTT (-> 1883 in the container)
 ### Urls
 - [127.0.0.1:31883](http://127.0.0.1:31883) -- MQTT (TCP, no web UI): `mqtt://127.0.0.1:31883`
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
 ### Env
 ```dotenv
 # mqtt-mono
 MQTT_JS_URL=mqtt://127.0.0.1:31883
-MQTT_JS_USERNAME=yelmer
-MQTT_JS_PASSWORD=Fener77!!
+MQTT_JS_USERNAME=leyyo
+MQTT_JS_PASSWORD=foobar
 MQTT_AWS_ENDPOINT=127.0.0.1
 MQTT_AWS_PORT=31883
 MQTT_AWS_AUTH=none
-MQTT_AWS_USERNAME=yelmer
-MQTT_AWS_PASSWORD=Fener77!!
+MQTT_AWS_USERNAME=leyyo
+MQTT_AWS_PASSWORD=foobar
 ```
 ### Notes
-- MQTT 5; config and the password file of `yelmer` in `config/mosquitto/`.
+- MQTT 5; config and the password file of `leyyo` in `config/mosquitto/`.
 
 ## mssql (mcr.microsoft.com/mssql/server:2025-latest)
 ### Commands
@@ -1251,7 +1256,7 @@ MQTT_AWS_PASSWORD=Fener77!!
 docker compose -f test-containers/compose.yaml --profile mssql up -d
 docker compose -f test-containers/compose.yaml --profile mssql stop
 docker compose -f test-containers/compose.yaml logs -f ly-mssql
-docker exec -it ly-mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'Fener77!!'
+docker exec -it ly-mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P foobarA1
 ```
 ### Ports
 - 31433: SQL Server, TDS (-> 1433 in the container)
@@ -1259,7 +1264,7 @@ docker exec -it ly-mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 
 - [127.0.0.1:31433](http://127.0.0.1:31433) -- TDS (TCP, no web UI)
 ### Environments
 - USERNAME: `sa` (fixed)
-- PASSWORD: `Fener77!!`
+- PASSWORD: `foobarA1`
 - DATABASE: `master` for sql-mono, `leyyo_test` for entity-mono
 ### Env
 ```dotenv
@@ -1268,11 +1273,12 @@ SQL_MSSQL_HOST=127.0.0.1
 SQL_MSSQL_PORT=31433
 SQL_MSSQL_DATABASE=master
 SQL_MSSQL_USER=sa
-SQL_MSSQL_PASSWORD=Fener77!!
+SQL_MSSQL_PASSWORD=foobarA1
 ```
 ### Notes
 - SQL Server 2025 Developer, amd64: emulated on Apple silicon, heavy (start it alone), limited to 2 GB.
 - The health check creates the database `leyyo_test` once the server answers.
+- The password is `foobarA1`, not `foobar`: SQL Server's policy asks for at least 8 characters from three of upper case, lower case, digits and symbols; with a weaker one it can't set the `sa` password and exits.
 
 ## mysql (mysql:8.4)
 ### Commands
@@ -1280,15 +1286,15 @@ SQL_MSSQL_PASSWORD=Fener77!!
 docker compose -f test-containers/compose.yaml --profile mysql up -d
 docker compose -f test-containers/compose.yaml --profile mysql stop
 docker compose -f test-containers/compose.yaml logs -f ly-mysql
-docker exec -it ly-mysql mysql -u root -p'Fener77!!' leyyo_test
+docker exec -it ly-mysql mysql -u root -pfoobar leyyo_test
 ```
 ### Ports
 - 33306: MySQL (-> 3306 in the container)
 ### Urls
 - [127.0.0.1:33306](http://127.0.0.1:33306) -- MySQL protocol (TCP, no web UI)
 ### Environments
-- USERNAME: `yelmer` (and the fixed `root`)
-- PASSWORD: `Fener77!!` (both users)
+- USERNAME: `leyyo` (and the fixed `root`)
+- PASSWORD: `foobar` (both users)
 - DATABASE: `leyyo_test`
 ### Env
 ```dotenv
@@ -1297,7 +1303,7 @@ SQL_MYSQL_HOST=127.0.0.1
 SQL_MYSQL_PORT=33306
 SQL_MYSQL_DATABASE=leyyo_test
 SQL_MYSQL_USER=root
-SQL_MYSQL_PASSWORD=Fener77!!
+SQL_MYSQL_PASSWORD=foobar
 ```
 
 ## nats (nats:2)
@@ -1332,7 +1338,7 @@ PUBSUB_NATS_SERVERS=127.0.0.1:44222
 docker compose -f test-containers/compose.yaml --profile neo4j up -d
 docker compose -f test-containers/compose.yaml --profile neo4j stop
 docker compose -f test-containers/compose.yaml logs -f ly-neo4j
-docker exec -it ly-neo4j cypher-shell -u neo4j -p 'Fener77!!'
+docker exec -it ly-neo4j cypher-shell -u neo4j -p foobar12
 ```
 ### Ports
 - 37474: browser and HTTP API (-> 7474 in the container)
@@ -1342,16 +1348,17 @@ docker exec -it ly-neo4j cypher-shell -u neo4j -p 'Fener77!!'
 - [127.0.0.1:37687](http://127.0.0.1:37687) -- Bolt (TCP, not HTTP): `neo4j://127.0.0.1:37687`
 ### Environments
 - USERNAME: `neo4j` (fixed)
-- PASSWORD: `Fener77!!`
+- PASSWORD: `foobar12`
 ### Env
 ```dotenv
 # graphdb-mono
 GRAPHDB_NEO4J_URL=neo4j://127.0.0.1:37687
 GRAPHDB_NEO4J_USER=neo4j
-GRAPHDB_NEO4J_PASSWORD=Fener77!!
+GRAPHDB_NEO4J_PASSWORD=foobar12
 ```
 ### Notes
 - Neo4j 5 Community; the advertised addresses carry the host ports (`neo4j://` routes by them).
+- The password is `foobar12`, not `foobar`: Neo4j 5 refuses a password shorter than 8 characters (`dbms.security.auth_minimum_password_length`) and does not start.
 
 ## ollama (ollama/ollama:latest)
 ### Commands
@@ -1417,10 +1424,10 @@ SEARCH_OPEN_NODES=http://localhost:39200
 docker compose -f test-containers/compose.yaml --profile openssh up -d
 docker compose -f test-containers/compose.yaml --profile openssh stop
 docker compose -f test-containers/compose.yaml logs -f ly-openssh
-ssh -p 32222 yelmer@127.0.0.1
+ssh -p 32222 leyyo@127.0.0.1
 
-# once, after the first start: the SFTP roots of the tests, made over SSH as yelmer
-ssh -p 32222 yelmer@127.0.0.1 'mkdir -p leyyo-sftp leyyo-bucket'
+# once, after the first start: the SFTP roots of the tests, made over SSH as leyyo
+ssh -p 32222 leyyo@127.0.0.1 'mkdir -p leyyo-sftp leyyo-bucket'
 # the host key fingerprint (the ED25519 line)
 ssh-keyscan -p 32222 127.0.0.1 | ssh-keygen -lf -
 ```
@@ -1429,35 +1436,35 @@ ssh-keyscan -p 32222 127.0.0.1 | ssh-keygen -lf -
 ### Urls
 - [127.0.0.1:32222](http://127.0.0.1:32222) -- SSH and SFTP (TCP, not HTTP)
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
 - SFTP ROOTS: `leyyo-sftp` (legacy-mono), `leyyo-bucket` (bucket-mono)
 ### Env
 ```dotenv
 # legacy-mono
 LEGACY_SSH_HOST=127.0.0.1
 LEGACY_SSH_PORT=32222
-LEGACY_SSH_USER=yelmer
-LEGACY_SSH_PASSWORD=Fener77!!
+LEGACY_SSH_USER=leyyo
+LEGACY_SSH_PASSWORD=foobar
 LEGACY_SSH_HOST_FINGERPRINT=<SHA256:... of ly-openssh>
 LEGACY_SFTP_HOST=127.0.0.1
 LEGACY_SFTP_PORT=32222
-LEGACY_SFTP_USER=yelmer
-LEGACY_SFTP_PASSWORD=Fener77!!
+LEGACY_SFTP_USER=leyyo
+LEGACY_SFTP_PASSWORD=foobar
 LEGACY_SFTP_ROOT=leyyo-sftp
 LEGACY_SFTP_HOST_FINGERPRINT=<SHA256:... of ly-openssh>
 
 # bucket-mono (the keys but the secrets fall back to LEGACY_SFTP_*)
 BUCKET_SFTP_HOST=127.0.0.1
 BUCKET_SFTP_PORT=32222
-BUCKET_SFTP_USER=yelmer
-BUCKET_SFTP_PASSWORD=Fener77!!
+BUCKET_SFTP_USER=leyyo
+BUCKET_SFTP_PASSWORD=foobar
 BUCKET_SFTP_HOST_FINGERPRINT=<SHA256:... of ly-openssh>
 BUCKET_SFTP_ROOT=leyyo-bucket
 BUCKET_SFTP_NAME=suite
 ```
 ### Notes
-- SSH and SFTP for `yelmer`.
+- SSH and SFTP for `leyyo`.
 ### Warning
 - The SSH host key is the container's own and stays while the volume `ly-openssh-config` is kept; a new volume makes a new key, and the `*_HOST_FINGERPRINT` values must be read again (the `ssh-keyscan` line), or the clients refuse the host.
 - Needs a step once, after its first start (the commands marked "once" above); without it the SFTP roots `leyyo-sftp` and `leyyo-bucket` are missing.
@@ -1468,15 +1475,15 @@ BUCKET_SFTP_NAME=suite
 docker compose -f test-containers/compose.yaml --profile oracle up -d
 docker compose -f test-containers/compose.yaml --profile oracle stop
 docker compose -f test-containers/compose.yaml logs -f ly-oracle
-docker exec -it ly-oracle sqlplus 'yelmer/"Fener77!!"@//localhost:1521/FREEPDB1'
+docker exec -it ly-oracle sqlplus 'leyyo/"foobar"@//localhost:1521/FREEPDB1'
 ```
 ### Ports
 - 31521: Oracle Net listener (-> 1521 in the container)
 ### Urls
 - [127.0.0.1:31521/FREEPDB1](http://127.0.0.1:31521) -- Oracle Net (TCP, no web UI)
 ### Environments
-- USERNAME: `yelmer` (and the fixed `SYS`, `SYSTEM`)
-- PASSWORD: `Fener77!!` (all three)
+- USERNAME: `leyyo` (and the fixed `SYS`, `SYSTEM`)
+- PASSWORD: `foobar` (all three)
 - SERVICE: `FREEPDB1`
 ### Env
 ```dotenv
@@ -1484,8 +1491,8 @@ docker exec -it ly-oracle sqlplus 'yelmer/"Fener77!!"@//localhost:1521/FREEPDB1'
 SQL_ORACLE_HOST=127.0.0.1
 SQL_ORACLE_PORT=31521
 SQL_ORACLE_DATABASE=FREEPDB1
-SQL_ORACLE_USER=yelmer
-SQL_ORACLE_PASSWORD=Fener77!!
+SQL_ORACLE_USER=leyyo
+SQL_ORACLE_PASSWORD=foobar
 # optional, thick mode:
 # SQL_ORACLE_LIB_DIR=/Users/samet/projects/instant-client
 ```
@@ -1499,15 +1506,15 @@ SQL_ORACLE_PASSWORD=Fener77!!
 docker compose -f test-containers/compose.yaml --profile pgvector up -d
 docker compose -f test-containers/compose.yaml --profile pgvector stop
 docker compose -f test-containers/compose.yaml logs -f ly-pgvector
-docker exec -it ly-pgvector psql -U yelmer -d leyyo_test
+docker exec -it ly-pgvector psql -U leyyo -d leyyo_test
 ```
 ### Ports
 - 35434: PostgreSQL (-> 5432 in the container)
 ### Urls
 - [127.0.0.1:35434](http://127.0.0.1:35434) -- PostgreSQL wire protocol (TCP, no web UI)
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
 - DATABASE: `leyyo_test`
 ### Env
 ```dotenv
@@ -1515,8 +1522,8 @@ docker exec -it ly-pgvector psql -U yelmer -d leyyo_test
 VECTOR_POSTGRES_HOST=127.0.0.1
 VECTOR_POSTGRES_PORT=35434
 VECTOR_POSTGRES_DATABASE=leyyo_test
-VECTOR_POSTGRES_USER=yelmer
-VECTOR_POSTGRES_PASSWORD=Fener77!!
+VECTOR_POSTGRES_USER=leyyo
+VECTOR_POSTGRES_PASSWORD=foobar
 ```
 ### Notes
 - PostgreSQL 17 with pgvector.
@@ -1551,15 +1558,15 @@ COLUMNAR_PINOT_URL=http://localhost:38099
 docker compose -f test-containers/compose.yaml --profile postgres up -d
 docker compose -f test-containers/compose.yaml --profile postgres stop
 docker compose -f test-containers/compose.yaml logs -f ly-postgres
-docker exec -it ly-postgres psql -U yelmer -d leyyo_test
+docker exec -it ly-postgres psql -U leyyo -d leyyo_test
 ```
 ### Ports
 - 35432: PostgreSQL (-> 5432 in the container)
 ### Urls
 - [127.0.0.1:35432](http://127.0.0.1:35432) -- PostgreSQL wire protocol (TCP, no web UI)
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
 - DATABASE: `leyyo_test`
 ### Env
 ```dotenv
@@ -1567,20 +1574,20 @@ docker exec -it ly-postgres psql -U yelmer -d leyyo_test
 SQL_POSTGRES_HOST=127.0.0.1
 SQL_POSTGRES_PORT=35432
 SQL_POSTGRES_DATABASE=leyyo_test
-SQL_POSTGRES_USER=yelmer
-SQL_POSTGRES_PASSWORD=Fener77!!
+SQL_POSTGRES_USER=leyyo
+SQL_POSTGRES_PASSWORD=foobar
 
 # The keys of queue-mono (pg-boss), pubsub-mono and search-mono fall back to SQL_POSTGRES_*, the passwords do not
-QUEUE_PGBOSS_PASSWORD=Fener77!!
-PUBSUB_POSTGRES_PASSWORD=Fener77!!
-SEARCH_POSTGRES_PASSWORD=Fener77!!
+QUEUE_PGBOSS_PASSWORD=foobar
+PUBSUB_POSTGRES_PASSWORD=foobar
+SEARCH_POSTGRES_PASSWORD=foobar
 
 # columnar-mono: Redshift's cluster mode against PostgreSQL (its own keys, no fallback)
 COLUMNAR_REDSHIFT_HOST=127.0.0.1
 COLUMNAR_REDSHIFT_PORT=35432
 COLUMNAR_REDSHIFT_DATABASE=leyyo_test
-COLUMNAR_REDSHIFT_USER=yelmer
-COLUMNAR_REDSHIFT_PASSWORD=Fener77!!
+COLUMNAR_REDSHIFT_USER=leyyo
+COLUMNAR_REDSHIFT_PASSWORD=foobar
 ```
 
 ## pubsub-emulator (gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators)
@@ -1645,16 +1652,16 @@ docker compose -f test-containers/compose.yaml logs -f ly-questdb
 - [127.0.0.1:38812](http://127.0.0.1:38812) -- PostgreSQL wire protocol (TCP, not HTTP)
 - [127.0.0.1:39009](http://127.0.0.1:39009) -- InfluxDB line protocol (TCP, not HTTP)
 ### Environments
-- USERNAME: `yelmer` (PostgreSQL wire)
-- PASSWORD: `Fener77!!` (PostgreSQL wire)
+- USERNAME: `leyyo` (PostgreSQL wire)
+- PASSWORD: `foobar` (PostgreSQL wire)
 ### Env
 ```dotenv
 # timeseries-mono
 TIMESERIES_QUEST_HOST=127.0.0.1
 TIMESERIES_QUEST_HTTP_PORT=39002
 TIMESERIES_QUEST_PG_PORT=38812
-TIMESERIES_QUEST_USER=yelmer
-TIMESERIES_QUEST_PASSWORD=Fener77!!
+TIMESERIES_QUEST_USER=leyyo
+TIMESERIES_QUEST_PASSWORD=foobar
 ```
 ### Notes
 - The user and password are those of the PostgreSQL wire; HTTP has no login.
@@ -1672,14 +1679,14 @@ docker exec -it ly-rabbitmq rabbitmqctl list_queues
 - 45672: management UI and API (-> 15672 in the container)
 ### Urls
 - [localhost:45672](http://localhost:45672) -- management UI
-- [127.0.0.1:35672](http://127.0.0.1:35672) -- AMQP (TCP, not HTTP): `amqp://yelmer:Fener77!!@127.0.0.1:35672`
+- [127.0.0.1:35672](http://127.0.0.1:35672) -- AMQP (TCP, not HTTP): `amqp://leyyo:foobar@127.0.0.1:35672`
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
 ### Env
 ```dotenv
 # broker-mono
-BROKER_RABBITMQ_URL=amqp://yelmer:Fener77!!@127.0.0.1:35672
+BROKER_RABBITMQ_URL=amqp://leyyo:foobar@127.0.0.1:35672
 ```
 
 ## redis (redis:8)
@@ -1688,38 +1695,38 @@ BROKER_RABBITMQ_URL=amqp://yelmer:Fener77!!@127.0.0.1:35672
 docker compose -f test-containers/compose.yaml --profile redis up -d
 docker compose -f test-containers/compose.yaml --profile redis stop
 docker compose -f test-containers/compose.yaml logs -f ly-redis
-docker exec -it ly-redis redis-cli --user yelmer --pass 'Fener77!!'
+docker exec -it ly-redis redis-cli --user leyyo --pass foobar
 ```
 ### Ports
 - 36379: Redis (-> 6379 in the container)
 ### Urls
-- [127.0.0.1:36379](http://127.0.0.1:36379) -- RESP (TCP, no web UI; see [redis-insight](#redis-insight-redisredisinsightlatest)): `redis://yelmer:Fener77!!@127.0.0.1:36379`
+- [127.0.0.1:36379](http://127.0.0.1:36379) -- RESP (TCP, no web UI; see [redis-insight](#redis-insight-redisredisinsightlatest)): `redis://leyyo:foobar@127.0.0.1:36379`
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!` (also the default user's)
+- USERNAME: `leyyo`
+- PASSWORD: `foobar` (also the default user's)
 ### Env
 ```dotenv
 # cache-mono (CacheRedisConfig, CacheIoredisConfig)
-CACHE_REDIS_URL=redis://yelmer:Fener77!!@127.0.0.1:36379
-CACHE_IOREDIS_URL=redis://yelmer:Fener77!!@127.0.0.1:36379
+CACHE_REDIS_URL=redis://leyyo:foobar@127.0.0.1:36379
+CACHE_IOREDIS_URL=redis://leyyo:foobar@127.0.0.1:36379
 
 # queue-mono (BullMQ; also cqrs-mono)
-QUEUE_BULLMQ_URL=redis://yelmer:Fener77!!@127.0.0.1:36379/1
+QUEUE_BULLMQ_URL=redis://leyyo:foobar@127.0.0.1:36379/1
 
 # pubsub-mono
-PUBSUB_REDIS_URL=redis://yelmer:Fener77!!@127.0.0.1:36379
+PUBSUB_REDIS_URL=redis://leyyo:foobar@127.0.0.1:36379
 
 # timeseries-mono (RedisTimeSeries of Redis 8)
-TIMESERIES_REDIS_URL=redis://yelmer:Fener77!!@127.0.0.1:36379/2
+TIMESERIES_REDIS_URL=redis://leyyo:foobar@127.0.0.1:36379/2
 
 # search-mono
-SEARCH_REDIS_URL=redis://yelmer:Fener77!!@127.0.0.1:36379
+SEARCH_REDIS_URL=redis://leyyo:foobar@127.0.0.1:36379
 
 # vector-mono
-VECTOR_REDIS_URL=redis://yelmer:Fener77!!@127.0.0.1:36379
+VECTOR_REDIS_URL=redis://leyyo:foobar@127.0.0.1:36379
 ```
 ### Notes
-- AOF on; the user `yelmer` and the default user's password are both `Fener77!!`.
+- AOF on; the user `leyyo` and the default user's password are both `foobar`.
 
 ## redis-cluster (grokzen/redis-cluster:7.0.10)
 ### Commands
@@ -1772,10 +1779,11 @@ docker compose -f test-containers/compose.yaml logs -f ly-redis-insight
 # RI_REDIS_HOST=ly-redis
 # RI_REDIS_PORT=6379
 # RI_REDIS_ALIAS=ly-redis
-# RI_REDIS_USERNAME=yelmer
-# RI_REDIS_PASSWORD=Fener77!!
+# RI_REDIS_USERNAME=leyyo
+# RI_REDIS_PASSWORD=foobar
 ```
 ### Notes
+- A tool for the developer; no project reads its keys.
 - Connected to `ly-redis`, or to the Redis of `RI_REDIS_HOST` in `test-containers/.env`.
 
 ## redpanda (redpandadata/redpanda:v26.2.7)
@@ -1844,19 +1852,19 @@ docker compose -f test-containers/compose.yaml logs -f ly-seaweedfs
 - [localhost:39333](http://localhost:39333) -- master web UI
 - [localhost:38333](http://localhost:38333) -- S3 API
 ### Environments
-- USERNAME (access key): `yelmer`
-- PASSWORD (secret key): `Fener77!!`
+- USERNAME (access key): `leyyo`
+- PASSWORD (secret key): `foobar`
 - BUCKET: `leyyo-test`
 ### Env
 ```dotenv
 # bucket-mono
 BUCKET_SEAWEEDFS_ENDPOINT=http://localhost:38333
-BUCKET_SEAWEEDFS_ACCESS_KEY_ID=yelmer
-BUCKET_SEAWEEDFS_SECRET_ACCESS_KEY=Fener77!!
+BUCKET_SEAWEEDFS_ACCESS_KEY_ID=leyyo
+BUCKET_SEAWEEDFS_SECRET_ACCESS_KEY=foobar
 BUCKET_SEAWEEDFS_NAME=leyyo-test
 ```
 ### Notes
-- The S3 gateway's identities are in `config/seaweedfs/s3.json` (`yelmer`).
+- The S3 gateway's identities are in `config/seaweedfs/s3.json` (`leyyo`).
 
 ## solr (solr:9)
 ### Commands
@@ -1967,15 +1975,15 @@ NEWSQL_TIDB_USER=root
 docker compose -f test-containers/compose.yaml --profile timescale up -d
 docker compose -f test-containers/compose.yaml --profile timescale stop
 docker compose -f test-containers/compose.yaml logs -f ly-timescale
-docker exec -it ly-timescale psql -U yelmer -d leyyo_test
+docker exec -it ly-timescale psql -U leyyo -d leyyo_test
 ```
 ### Ports
 - 35435: PostgreSQL (-> 5432 in the container)
 ### Urls
 - [127.0.0.1:35435](http://127.0.0.1:35435) -- PostgreSQL wire protocol (TCP, no web UI)
 ### Environments
-- USERNAME: `yelmer`
-- PASSWORD: `Fener77!!`
+- USERNAME: `leyyo`
+- PASSWORD: `foobar`
 - DATABASE: `leyyo_test`
 ### Env
 ```dotenv
@@ -1983,8 +1991,8 @@ docker exec -it ly-timescale psql -U yelmer -d leyyo_test
 TIMESERIES_POSTGRES_HOST=127.0.0.1
 TIMESERIES_POSTGRES_PORT=35435
 TIMESERIES_POSTGRES_DATABASE=leyyo_test
-TIMESERIES_POSTGRES_USER=yelmer
-TIMESERIES_POSTGRES_PASSWORD=Fener77!!
+TIMESERIES_POSTGRES_USER=leyyo
+TIMESERIES_POSTGRES_PASSWORD=foobar
 ```
 ### Notes
 - TimescaleDB on PostgreSQL 17.
@@ -1995,20 +2003,20 @@ TIMESERIES_POSTGRES_PASSWORD=Fener77!!
 docker compose -f test-containers/compose.yaml --profile redis --profile twemproxy up -d
 docker compose -f test-containers/compose.yaml --profile twemproxy stop
 docker compose -f test-containers/compose.yaml logs -f ly-twemproxy
-docker exec -it ly-redis redis-cli -h ly-twemproxy -p 22121 -a 'Fener77!!'
+docker exec -it ly-redis redis-cli -h ly-twemproxy -p 22121 -a foobar
 ```
 ### Ports
 - 52121: the proxy, RESP (-> 22121 in the container)
 ### Urls
-- [127.0.0.1:52121](http://127.0.0.1:52121) -- RESP (TCP, no web UI): `redis://:Fener77!!@127.0.0.1:52121`
+- [127.0.0.1:52121](http://127.0.0.1:52121) -- RESP (TCP, no web UI): `redis://:foobar@127.0.0.1:52121`
 ### Environments
 - USERNAME: `<empty>` (Twemproxy takes no user name)
-- PASSWORD: `Fener77!!`
+- PASSWORD: `foobar`
 ### Env
 ```dotenv
 # cache-mono's proxy topology; the timeseries-mono and pubsub-mono tests of the refusal of a proxy
-CACHE_REDIS_PROXY_URL=redis://:Fener77!!@127.0.0.1:52121
-CACHE_IOREDIS_PROXY_URL=redis://:Fener77!!@127.0.0.1:52121
+CACHE_REDIS_PROXY_URL=redis://:foobar@127.0.0.1:52121
+CACHE_IOREDIS_PROXY_URL=redis://:foobar@127.0.0.1:52121
 ```
 ### Notes
 - Twemproxy in front of `ly-redis`: two shards, one server, `redis_auth` (`config/twemproxy/nutcracker.conf`); amd64. It takes a password only, no user name.
@@ -2030,12 +2038,12 @@ docker compose -f test-containers/compose.yaml logs -f ly-typesense
 - [localhost:38108](http://localhost:38108) -- REST API (no web UI)
 ### Environments
 - USERNAME: `<empty>`
-- PASSWORD (API key): `Fener77!!`
+- PASSWORD (API key): `foobar`
 ### Env
 ```dotenv
 # search-mono
 SEARCH_TYPESENSE_NODES=http://localhost:38108
-SEARCH_TYPESENSE_API_KEY=Fener77!!
+SEARCH_TYPESENSE_API_KEY=foobar
 ```
 
 ## victoria-metrics (victoriametrics/victoria-metrics:latest)

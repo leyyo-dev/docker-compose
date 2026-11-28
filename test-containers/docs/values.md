@@ -15,7 +15,7 @@ None. The stack runs its own servers and calls no other project; only the web UI
 
 ## Keys of `.env`
 
-Users, passwords and ports are fixed in `compose.yaml` (`yelmer` / `Fener77!!`, host port = the global catalog's port + 30000); `.env` only picks the profiles and points the web UIs elsewhere.
+Users, passwords and ports are fixed in `compose.yaml` (`leyyo` / `foobar`, or the server's shortest valid `foobar...` as in README.md, host port = the global catalog's port + 30000); `.env` only picks the profiles and points the web UIs elsewhere.
 
 | Name | Type | Default / required / secret |
 | --- | --- | --- |
@@ -23,8 +23,8 @@ Users, passwords and ports are fixed in `compose.yaml` (`yelmer` / `Fener77!!`, 
 | `RI_REDIS_HOST` | host | `ly-redis` |
 | `RI_REDIS_PORT` | port | `6379` |
 | `RI_REDIS_ALIAS` | string | `ly-redis` |
-| `RI_REDIS_USERNAME` | string | `yelmer` |
-| `RI_REDIS_PASSWORD` | string | `Fener77!!`, secret |
+| `RI_REDIS_USERNAME` | string | `leyyo` |
+| `RI_REDIS_PASSWORD` | string | `foobar`, secret |
 | `KAFKA_UI_BROKERS` | `host:port` list | `ly-kafka:9092` |
 | `KAFKA_UI_CLUSTER_NAME` | string | `local` |
 | `LOCALSTACK_AUTH_TOKEN` | string | empty, secret |
@@ -38,7 +38,7 @@ Hand-written configs of the servers, mounted read-only from `config/<name>/`:
 | `config/redis-cluster/redis-cluster.tmpl` | `ly-redis-cluster`: the node template, AOF and RDB off |
 | `config/twemproxy/nutcracker.conf` | `ly-twemproxy`: `ly-redis` twice, `redis_auth` |
 | `config/garage/garage.toml` | `ly-garage`: sqlite, replication 1, S3 on 3900, admin on 3903 |
-| `config/seaweedfs/s3.json` | `ly-seaweedfs`: the identity `yelmer` |
-| `config/mosquitto/` | `ly-mosquitto`: `mosquitto.conf` and the password file of `yelmer` |
-| `config/ldap/user-configs/` | `ly-ldap`: the test users (all `Fener77!!`) |
+| `config/seaweedfs/s3.json` | `ly-seaweedfs`: the identity `leyyo` |
+| `config/mosquitto/` | `ly-mosquitto`: `mosquitto.conf` and the password file of `leyyo` |
+| `config/ldap/user-configs/` | `ly-ldap`: the test users (all `foobar12`: lldap asks for 8+ characters) |
 | `config/elasticmq/elasticmq.conf` | `ly-elasticmq`: the host port in the queue URLs |
