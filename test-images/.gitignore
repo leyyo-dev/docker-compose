@@ -1,0 +1,5 @@
+# Local values, copied from .env.example
+.env
+# Private notes, kept on the developer's machine only
+hosts.md
+requirements.md

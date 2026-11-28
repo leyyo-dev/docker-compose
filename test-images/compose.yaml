@@ -1,0 +1,277 @@
+# Local test stack of leyyo: Couchbase, Redis, Kafka, MinIO, ClickHouse and OpenSearch, with
+# their web UIs.
+#
+# Every service has its own profile and no service depends on another, so any of them can be
+# left out and replaced by a server of the dev environment. A project that needs several
+# services can get a profile of its own on each of them (see docs/development.md), so one name
+# starts its set. The active profiles are set in `.env` (COMPOSE_PROFILES); see README.md.
+#
+# Every service, container and volume is named `ly-*`. The host ports are the same as those of
+# the `my-*` containers of the Docker catalog, so the two never run at the same time.
+#
+# Above each service: how to reach it, with the default ports and passwords.
+#   host:      from your machine (IDE, database client, a project started with npm)
+#   container: from another container of this stack
+#   web:       its web interface
+
+name: ly
+
+services:
+  # ---------------------------------------------------------------- data sources
+
+  # host:      couchbase://localhost  Administrator / Fener77!!
+  # container: couchbase://ly-couchbase
+  # web:       http://localhost:8091
+  ly-couchbase:
+    image: couchbase/server:community-7.6.2
+    container_name: ly-couchbase
+    profiles: [couchbase]
+    environment:
+      COUCHBASE_ADMIN_USER: ${COUCHBASE_ADMIN_USER:-Administrator}
+      COUCHBASE_ADMIN_PASSWORD: ${COUCHBASE_ADMIN_PASSWORD:-Fener77!!}
+      COUCHBASE_CLUSTER: ${COUCHBASE_CLUSTER:-leyyo}
+    # Starts the server and sets up the cluster on the first start; later starts skip the setup.
+    # Every start creates a missing bucket: `leyyo` for the projects, `leyyo_test` for their
+    # tests. The projects create their scopes, collections and indexes in both.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        /entrypoint.sh couchbase-server &
+        until curl -sf http://127.0.0.1:8091/ui/index.html > /dev/null; do sleep 3; done
+        if ! curl -sf -u "$$COUCHBASE_ADMIN_USER:$$COUCHBASE_ADMIN_PASSWORD" http://127.0.0.1:8091/pools/default > /dev/null; then
+          couchbase-cli cluster-init -c 127.0.0.1 \
+            --cluster-username "$$COUCHBASE_ADMIN_USER" \
+            --cluster-password "$$COUCHBASE_ADMIN_PASSWORD" \
+            --cluster-name "$$COUCHBASE_CLUSTER" \
+            --cluster-ramsize 1536 \
+            --cluster-index-ramsize 512 \
+            --services data,index,query
+        fi
+        for bucket in leyyo:1024 leyyo_test:512; do
+          name=$${bucket%%:*}
+          if ! curl -sf -u "$$COUCHBASE_ADMIN_USER:$$COUCHBASE_ADMIN_PASSWORD" "http://127.0.0.1:8091/pools/default/buckets/$$name" > /dev/null; then
+            couchbase-cli bucket-create -c 127.0.0.1 \
+              -u "$$COUCHBASE_ADMIN_USER" -p "$$COUCHBASE_ADMIN_PASSWORD" \
+              --bucket "$$name" --bucket-type couchbase --bucket-ramsize "$${bucket##*:}" --wait
+          fi
+        done
+        wait
+    ports:
+      - ${COUCHBASE_UI_PORT:-8091}:8091 # web UI and REST API
+      - 8092-8097:8092-8097 # views, query, search, analytics, eventing
+      - 11210:11210 # data service (SDK)
+    volumes:
+      - ly-couchbase-data:/opt/couchbase/var
+
+  # host:      redis://:Fener77!!@localhost:6379
+  # container: redis://:Fener77!!@ly-redis:6379
+  # web:       http://localhost:5540  (ly-redis-insight)
+  ly-redis:
+    image: redis:8
+    container_name: ly-redis
+    profiles: [redis]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-Fener77!!}
+    command: [sh, -c, 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
+    ports:
+      - ${REDIS_PORT:-6379}:6379
+    volumes:
+      - ly-redis-data:/data
+
+  # host:      localhost:9094  (no user, no password)
+  # container: ly-kafka:9092
+  # web:       http://localhost:8080  (ly-kafka-ui)
+  ly-kafka:
+    image: apache/kafka:4.1.0
+    container_name: ly-kafka
+    profiles: [kafka]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      # containers use ly-kafka:9092, the host uses localhost:${KAFKA_PORT}
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://ly-kafka:9092,EXTERNAL://localhost:${KAFKA_PORT:-9094}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@ly-kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - ${KAFKA_PORT:-9094}:9094
+    volumes:
+      - ly-kafka-data:/var/lib/kafka/data
+
+  # Kafka of the tests: e2e and integration tests against the local stack use it, never the
+  # shared one above, so their events don't reach the running applications.
+  # host:      localhost:9095  (no user, no password)
+  # container: ly-kafka-test:9092
+  # web:       http://localhost:8080  (ly-kafka-ui, cluster "test")
+  ly-kafka-test:
+    image: apache/kafka:4.1.0
+    container_name: ly-kafka-test
+    profiles: [kafka-test]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://ly-kafka-test:9092,EXTERNAL://localhost:${KAFKA_TEST_PORT:-9095}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@ly-kafka-test:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - ${KAFKA_TEST_PORT:-9095}:9094
+    volumes:
+      - ly-kafka-test-data:/var/lib/kafka/data
+
+  # Memcached of the tests: only real-server tests use it (cache-memcached); there is no shared
+  # one. It keeps nothing on disk, so a restart empties it.
+  # host:      localhost:11212  (no user, no password)
+  # container: ly-memcached-test:11211
+  # web:       none
+  ly-memcached-test:
+    image: memcached:1.6
+    container_name: ly-memcached-test
+    profiles: [memcached-test]
+    command: [memcached, -m, '64']
+    ports:
+      - ${MEMCACHED_TEST_PORT:-11212}:11211
+
+  # host:      http://localhost:9000  access key minio / secret key Fener77!!
+  # container: http://ly-minio:9000
+  # web:       http://localhost:9001  (minio / Fener77!!)
+  ly-minio:
+    # a community fork: MinIO's own images can no longer be pulled, and its later releases
+    # dropped the console's user, group and policy management, which this fork keeps
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    container_name: ly-minio
+    profiles: [minio]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-Fener77!!}
+    ports:
+      - ${MINIO_API_PORT:-9000}:9000
+      - ${MINIO_CONSOLE_PORT:-9001}:9001
+    volumes:
+      - ly-minio-data:/data
+
+  # host:      http://default:Fener77!!@localhost:8123  (native: localhost:9010)
+  # container: http://default:Fener77!!@ly-clickhouse:8123  (native: ly-clickhouse:9000)
+  # web:       http://localhost:8123/play  (default / Fener77!!)
+  ly-clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    container_name: ly-clickhouse
+    profiles: [clickhouse]
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-Fener77!!}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ports:
+      - ${CLICKHOUSE_HTTP_PORT:-8123}:8123
+      - ${CLICKHOUSE_NATIVE_PORT:-9010}:9000 # 9000 on the host belongs to MinIO
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    volumes:
+      - ly-clickhouse-data:/var/lib/clickhouse
+
+  # Single node, security plugin off, with the analysis-phonetic plugin (Soundex). Tests use the
+  # same node under their own index prefix.
+  # host:      http://localhost:9200  (no user, no password)
+  # container: http://ly-opensearch:9200
+  # web:       none
+  ly-opensearch:
+    build:
+      dockerfile_inline: |
+        FROM opensearchproject/opensearch:3.9.0
+        RUN /usr/share/opensearch/bin/opensearch-plugin install --batch analysis-phonetic
+    image: ly/opensearch:3.9.0
+    container_name: ly-opensearch
+    profiles: [opensearch]
+    environment:
+      discovery.type: single-node
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+      DISABLE_SECURITY_PLUGIN: 'true'
+      DISABLE_INSTALL_DEMO_CONFIG: 'true'
+    ports:
+      - ${OPENSEARCH_PORT:-9200}:9200
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    volumes:
+      - ly-opensearch-data:/usr/share/opensearch/data
+
+  # ---------------------------------------------------------------- web UIs
+  # Couchbase, MinIO and ClickHouse bring their own; Redis and Kafka get one here.
+
+  # host:      none
+  # container: none
+  # web:       http://localhost:5540
+  ly-redis-insight:
+    image: redis/redisinsight:latest
+    container_name: ly-redis-insight
+    profiles: [redis-insight]
+    environment:
+      # preconfigured connection; point it to the dev Redis when the local one is off
+      RI_REDIS_HOST: ${RI_REDIS_HOST:-ly-redis}
+      RI_REDIS_PORT: ${RI_REDIS_PORT:-6379}
+      RI_REDIS_ALIAS: ${RI_REDIS_ALIAS:-local}
+      RI_REDIS_PASSWORD: ${RI_REDIS_PASSWORD:-Fener77!!}
+    ports:
+      - ${REDIS_INSIGHT_PORT:-5540}:5540
+    volumes:
+      - ly-redis-insight-data:/data
+
+  # host:      none
+  # container: none
+  # web:       http://localhost:8080  (admin / Fener77!!)
+  ly-kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:latest
+    container_name: ly-kafka-ui
+    profiles: [kafka-ui]
+    environment:
+      # preconfigured connection; point it to the dev Kafka when the local one is off
+      KAFKA_CLUSTERS_0_NAME: ${KAFKA_UI_CLUSTER_NAME:-local}
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: ${KAFKA_UI_BROKERS:-ly-kafka:9092}
+      # the tests' Kafka; shown offline while the kafka-test profile is off
+      KAFKA_CLUSTERS_1_NAME: test
+      KAFKA_CLUSTERS_1_BOOTSTRAPSERVERS: ly-kafka-test:9092
+      DYNAMIC_CONFIG_ENABLED: 'true' # further clusters can be added in the web UI
+      AUTH_TYPE: LOGIN_FORM
+      SPRING_SECURITY_USER_NAME: ${KAFKA_UI_USER:-admin}
+      SPRING_SECURITY_USER_PASSWORD: ${KAFKA_UI_PASSWORD:-Fener77!!}
+    ports:
+      - ${KAFKA_UI_PORT:-8080}:8080
+    volumes:
+      - ly-kafka-ui-data:/etc/kafkaui
+
+# Named as they are (no `ly_` project prefix), so `docker volume ls` shows `ly-*`.
+volumes:
+  ly-couchbase-data:
+    name: ly-couchbase-data
+  ly-redis-data:
+    name: ly-redis-data
+  ly-kafka-data:
+    name: ly-kafka-data
+  ly-kafka-test-data:
+    name: ly-kafka-test-data
+  ly-minio-data:
+    name: ly-minio-data
+  ly-clickhouse-data:
+    name: ly-clickhouse-data
+  ly-opensearch-data:
+    name: ly-opensearch-data
+  ly-redis-insight-data:
+    name: ly-redis-insight-data
+  ly-kafka-ui-data:
+    name: ly-kafka-ui-data
