@@ -5,7 +5,8 @@
 #
 # Names: every service, container, volume and image built here starts with `ly-`; the compose
 #   project is `ly`. Each service has a profile with its own name (`ly-postgres` -> `postgres`),
-#   so a project starts only what it needs: docker compose --profile postgres up -d
+#   so a project starts only what it needs:
+#   docker compose -f test-containers/compose.yaml --profile postgres up -d
 # Ports: the host port is the port of the server's `my-*` container in the global catalog
 #   (~/projects/manage/docker/README.md) plus 30000 (`my-postgres` 5432 -> `ly-postgres` 35432),
 #   so `ly-*` and `my-*` containers run side by side. One exception: ly-weaviate's gRPC port,

@@ -20,13 +20,13 @@ Then add it to the comment at the top of `compose.yaml`.
 - Host port: the catalog's host port + 30000. When the server announces its address to clients, tell it the host port.
 - User `yelmer`, password `Fener77!!` where they can be set.
 - Write the `host` (and `container`, `web`) comment above it, like the other services.
-- Add its row to the "Servers" table of the README and its "Env" block with the values a project needs; a one-time step goes into "One-time setup".
+- Add its section to the README, in alphabetical order, and its link to the contents: Commands (a one-time step marked "once"), Ports, Urls, Environments, Env (the lines a project's `.env` takes), and Notes or a Warning for its caveats. A one-time step also gets its link in "One-time setup".
 
 ## Checking the file
 
 ```bash
-docker compose config -q                 # npm run check
-docker compose --profile '*' config -q   # every service
+docker compose -f test-containers/compose.yaml config -q                 # npm run check
+docker compose -f test-containers/compose.yaml --profile '*' config -q   # every service
 ```
 
 ## Memory
@@ -36,5 +36,5 @@ The whole stack needs more than Docker Desktop's default memory: Couchbase's ind
 ## Pinned images
 
 - MinIO runs `pgsty/minio`, a community fork. MinIO's own images (`minio/minio`, `quay.io/minio/minio`) can no longer be pulled, and its releases after 2025-04-22 dropped the console's user, group and policy management, which the fork keeps. Check that the console still has them before moving to a newer fork release.
-- OpenSearch is built from `opensearchproject/opensearch` with the `analysis-phonetic` plugin (search-mono's Soundex) as `ly-opensearch:<version>`. After changing its version, rebuild it: `docker compose --profile opensearch up -d --build ly-opensearch`.
+- OpenSearch is built from `opensearchproject/opensearch` with the `analysis-phonetic` plugin (search-mono's Soundex) as `ly-opensearch:<version>`. After changing its version, rebuild it: `docker compose -f test-containers/compose.yaml --profile opensearch up -d --build ly-opensearch`.
 - The other versions are the global catalog's; change them together with it.

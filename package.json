@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/docker-compose",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Docker Compose stacks of leyyo: the servers its projects run and test against",
   "keywords": [
@@ -23,7 +23,7 @@
     "name": "Mustafa Yelmer"
   },
   "scripts": {
-    "check": "docker compose -f test-images/compose.yaml config -q",
+    "check": "docker compose -f test-containers/compose.yaml config -q",
     "prepare": "git config core.hooksPath .githooks || exit 0"
   }
 }
