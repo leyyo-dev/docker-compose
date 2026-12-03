@@ -1231,6 +1231,24 @@ services:
       - ly-clamav-data:/var/lib/clamav
 
 # Named as they are (no `ly_` project prefix), so `docker volume ls` shows `ly-*`.
+  # AWS Lambda's Node.js 24 runtime with its runtime interface emulator: runs the handler in
+  # LY_LAMBDA_TASK (a folder with a built function, `config/lambda` when unset: a sample) and
+  # invokes it over HTTP. No my-* container in the global catalog: 39070 is its own port.
+  # invoke:    POST http://127.0.0.1:39070/2015-03-31/functions/function/invocations
+  ly-lambda:
+    image: public.ecr.aws/lambda/nodejs:24
+    container_name: ly-lambda
+    profiles: [lambda]
+    command: ['${LY_LAMBDA_HANDLER:-index.handler}']
+    environment:
+      AWS_LAMBDA_FUNCTION_TIMEOUT: '30'
+      AWS_LAMBDA_FUNCTION_MEMORY_SIZE: '512'
+      NODE_ENV: ${LY_LAMBDA_NODE_ENV:-test}
+    volumes:
+      - ${LY_LAMBDA_TASK:-./config/lambda}:/var/task:ro
+    ports:
+      - 39070:8080
+
 volumes:
   ly-couchbase-data: { name: ly-couchbase-data }
   ly-redis-data: { name: ly-redis-data }

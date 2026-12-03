@@ -1,13 +1,13 @@
 # test-containers
 
-The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use these `ly-*` containers; samet-it and impala keep the `my-*` containers of the global catalog (`~/projects/manage/docker/README.md`). A server missing here is used from the global catalog until it is added. 71 servers, 72 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and has no section of its own.
+The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use these `ly-*` containers; samet-it and impala keep the `my-*` containers of the global catalog (`~/projects/manage/docker/README.md`). A server missing here is used from the global catalog until it is added. 72 servers, 73 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and has no section of its own.
 
 [docs/values.md](docs/values.md) · [docs/development.md](docs/development.md)
 
 ## Rules
 
 - **Names.** Every service, container, volume and image built here starts with `ly-`; the compose project is `leyyo-resources` (its group in Docker Desktop) and its network `ly`; the containers and volumes keep their `ly-*` names. Each service has a profile named after it without `ly-` (`ly-postgres` -> `postgres`); `ly-milvus` and `ly-milvus-etcd` share `milvus`. The section headings below are the profile names, with the image.
-- **Ports.** The host port of a `ly-*` container is the host port of the server's `my-*` container in the global catalog plus **30000** (`my-postgres` 5432 -> `ly-postgres` 35432, `my-couchbase` 11210 -> 41210). So the `ly-*` ports never collide with a port of the global catalog nor with the local ports of applications (4200–4299, 6006, 7100–7299), and a `ly-*` container runs side by side with the `my-*` container of the same server. The one exception: `ly-weaviate`'s gRPC port, 50051 + 30000 is past 65535, is **30051**. A port that falls in macOS's dynamic range is noted in its section.
+- **Ports.** The host port of a `ly-*` container is the host port of the server's `my-*` container in the global catalog plus **30000** (`my-postgres` 5432 -> `ly-postgres` 35432, `my-couchbase` 11210 -> 41210). So the `ly-*` ports never collide with a port of the global catalog nor with the local ports of applications (4200–4299, 6006, 7100–7299), and a `ly-*` container runs side by side with the `my-*` container of the same server. The exceptions: `ly-weaviate`'s gRPC port, 50051 + 30000 is past 65535, is **30051**; `ly-lambda` has no `my-*` container and takes **39070**. A port that falls in macOS's dynamic range is noted in its section.
 - **Announced ports.** A server that tells its clients where to connect is told the host port; its section says so.
 - **Users.** The user is `leyyo` wherever it can be set; a fixed user of the image is named (`sa`, `neo4j`, `root`, `SYS`, `SYSTEM`). Every password that can be set is `Foobar123!!`, also the free-form keys and secrets (S3 secret keys, API and master keys, the lldap JWT secret); a value the server generates or fixes in its own format stays (the Garage keys). In a shell the password stands in single quotes (`'Foobar123!!'`), so zsh doesn't expand `!!`; in a URL (`postgres://`, `mysql://`, `mongodb://`, `redis://`, `amqp://`) `!` needs no percent-encoding. Keys fixed by an image (Azurite, the Cosmos DB emulator) stay as they are. A server whose tests run without authentication runs without it here too.
 - **After a password change.** `docker compose -f test-containers/compose.yaml --profile <name> down -v`, then `up -d`. Images that set the password only when their volume is first created (PostgreSQL, MySQL, MongoDB, MinIO, Neo4j, ...) keep the old one otherwise; these are test volumes, nothing in them is kept.
@@ -74,6 +74,7 @@ A container on the stack's network (`ly`) uses the service name and the containe
 - [kafka](#kafka-apachekafka410)
 - [kafka-test](#kafka-test-apachekafka410)
 - [kafka-ui](#kafka-ui-ghcriokafbatkafka-uilatest)
+- [lambda](#lambda-publicecrawslambdanodejs24)
 - [ldap](#ldap-lldaplldapstable)
 - [localstack](#localstack-localstacklocalstacklatest)
 - [manticore](#manticore-manticoresearchmanticorelatest)
@@ -921,6 +922,34 @@ docker compose -f test-containers/compose.yaml logs -f ly-kafka-ui
 ### Notes
 - A tool for the developer; no project reads its keys.
 - Clusters `local` (`ly-kafka`, or the brokers of `KAFKA_UI_BROKERS`) and `test` (`ly-kafka-test`).
+
+## lambda (public.ecr.aws/lambda/nodejs:24)
+### Commands
+```bash
+docker compose -f test-containers/compose.yaml --profile lambda up -d                     # the sample function of config/lambda
+LY_LAMBDA_TASK=/path/to/built/function docker compose -f test-containers/compose.yaml --profile lambda up -d --force-recreate
+docker compose -f test-containers/compose.yaml --profile lambda stop
+docker compose -f test-containers/compose.yaml logs -f ly-lambda
+curl -XPOST http://127.0.0.1:39070/2015-03-31/functions/function/invocations -d '{"rawPath":"/","requestContext":{"http":{"method":"GET"}}}'
+```
+### Ports
+- 39070: the invoke endpoint of the runtime interface emulator (-> 8080 in the container)
+### Urls
+- [127.0.0.1:39070/2015-03-31/functions/function/invocations](http://127.0.0.1:39070/2015-03-31/functions/function/invocations) -- POST an event, get the function's result (no web UI)
+### Environments
+- No user or password: the emulator takes every invocation.
+- `LY_LAMBDA_TASK`: the folder mounted as `/var/task` (the function), `config/lambda` when unset.
+- `LY_LAMBDA_HANDLER`: the handler, `index.handler` when unset.
+### Env
+```dotenv
+# server-mono (@leyyo/server-aws, the real run of server-462)
+SERVER_AWS_LAMBDA_URL=http://127.0.0.1:39070/2015-03-31/functions/function/invocations
+```
+### Notes
+- AWS Lambda's own Node.js 24 image (amd64 and arm64) with its runtime interface emulator: the function runs in Lambda's real runtime, as on AWS, without an account. One function per container; a new build needs `docker restart ly-lambda` (or `--force-recreate`), since the runtime keeps a loaded handler warm.
+- Timeout 30 seconds and 512 MB, set through `AWS_LAMBDA_FUNCTION_TIMEOUT` and `AWS_LAMBDA_FUNCTION_MEMORY_SIZE` in compose.yaml.
+- `NODE_ENV` is `test` (`LY_LAMBDA_NODE_ENV` changes it), so the routes of a test function that state no security answer; `production` closes them, as on AWS. The runtime sets `TZ=:/etc/localtime` (AWS sets `:UTC`); `@leyyo/core` 2.0.152 or later reads both.
+- No `my-*` container in the global catalog, so its port is not a `my-*` port plus 30000.
 
 ## ldap (lldap/lldap:stable)
 ### Commands
