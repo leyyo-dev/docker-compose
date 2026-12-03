@@ -682,6 +682,21 @@ services:
     volumes:
       - ly-elasticsearch-data:/usr/share/elasticsearch/data
 
+  # Kibana 9 on ly-elasticsearch (start both profiles), no sign-in.
+  # web:       http://localhost:35601
+  ly-kibana:
+    image: kibana:9.1.5
+    container_name: ly-kibana
+    profiles: [kibana]
+    environment:
+      ELASTICSEARCH_HOSTS: http://ly-elasticsearch:9200
+      TELEMETRY_OPTIN: 'false'
+      NODE_OPTIONS: --max-old-space-size=768
+    ports:
+      - 35601:5601
+    volumes:
+      - ly-kibana-data:/usr/share/kibana/data
+
   # host:      http://localhost:37700  master key Foobar123!!
   ly-meilisearch:
     image: getmeili/meilisearch:latest
@@ -1284,6 +1299,7 @@ volumes:
   ly-victoria-metrics-data: { name: ly-victoria-metrics-data }
   ly-opensearch-data: { name: ly-opensearch-data }
   ly-elasticsearch-data: { name: ly-elasticsearch-data }
+  ly-kibana-data: { name: ly-kibana-data }
   ly-meilisearch-data: { name: ly-meilisearch-data }
   ly-typesense-data: { name: ly-typesense-data }
   ly-manticore-data: { name: ly-manticore-data }
