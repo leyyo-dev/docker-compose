@@ -1,13 +1,13 @@
 # test-containers
 
-The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use these `ly-*` containers; samet-it and impala keep the `my-*` containers of the global catalog (`~/projects/manage/docker/README.md`). A server missing here is used from the global catalog until it is added. 74 servers, 75 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and has no section of its own.
+The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use these `ly-*` containers; samet-it and impala keep the `my-*` containers of the global catalog (`~/projects/manage/docker/README.md`). A server missing here is used from the global catalog until it is added. 75 servers, 76 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and has no section of its own.
 
 [docs/values.md](docs/values.md) · [docs/development.md](docs/development.md)
 
 ## Rules
 
 - **Names.** Every service, container, volume and image built here starts with `ly-`; the compose project is `leyyo-resources` (its group in Docker Desktop) and its network `ly`; the containers and volumes keep their `ly-*` names. Each service has a profile named after it without `ly-` (`ly-postgres` -> `postgres`); `ly-milvus` and `ly-milvus-etcd` share `milvus`. The section headings below are the profile names, with the image.
-- **Ports.** The host port of a `ly-*` container is the host port of the server's `my-*` container in the global catalog plus **30000** (`my-postgres` 5432 -> `ly-postgres` 35432, `my-couchbase` 11210 -> 41210). So the `ly-*` ports never collide with a port of the global catalog nor with the local ports of applications (4200–4299, 6006, 7100–7299), and a `ly-*` container runs side by side with the `my-*` container of the same server. The exceptions: `ly-weaviate`'s gRPC port, 50051 + 30000 is past 65535, is **30051**; `ly-lambda` has no `my-*` container and takes **39070**; `ly-kibana` has none either and takes **35601** (5601 + 30000). A port that falls in macOS's dynamic range is noted in its section.
+- **Ports.** The host port of a `ly-*` container is the host port of the server's `my-*` container in the global catalog plus **30000** (`my-postgres` 5432 -> `ly-postgres` 35432, `my-couchbase` 11210 -> 41210). So the `ly-*` ports never collide with a port of the global catalog nor with the local ports of applications (4200–4299, 6006, 7100–7299), and a `ly-*` container runs side by side with the `my-*` container of the same server. The exceptions: `ly-weaviate`'s gRPC port, 50051 + 30000 is past 65535, is **30051**; `ly-lambda` has no `my-*` container and takes **39070**; `ly-kibana` has none either and takes **35601** (5601 + 30000); `ly-couchdb` has none either and takes **35984** (5984 + 30000). A port that falls in macOS's dynamic range is noted in its section.
 - **Announced ports.** A server that tells its clients where to connect is told the host port; its section says so.
 - **Users.** The user is `leyyo` wherever it can be set; a fixed user of the image is named (`sa`, `neo4j`, `root`, `SYS`, `SYSTEM`). Every password that can be set is `Foobar123!!`, also the free-form keys and secrets (S3 secret keys, API and master keys, the lldap JWT secret); a value the server generates or fixes in its own format stays (the Garage keys). In a shell the password stands in single quotes (`'Foobar123!!'`), so zsh doesn't expand `!!`; in a URL (`postgres://`, `mysql://`, `mongodb://`, `redis://`, `amqp://`) `!` needs no percent-encoding. Keys fixed by an image (Azurite, the Cosmos DB emulator) stay as they are. A server whose tests run without authentication runs without it here too.
 - **After a password change.** `docker compose -f test-containers/compose.yaml --profile <name> down -v`, then `up -d`. Images that set the password only when their volume is first created (PostgreSQL, MySQL, MongoDB, MinIO, Neo4j, ...) keep the old one otherwise; these are test volumes, nothing in them is kept.
@@ -58,6 +58,7 @@ A container on the stack's network (`ly`) uses the service name and the containe
 - [cockroach](#cockroach-cockroachdbcockroachlatest)
 - [cosmos](#cosmos-mcrmicrosoftcomcosmosdblinuxazure-cosmos-emulatorvnext-preview)
 - [couchbase](#couchbase-couchbaseserver803)
+- [couchdb](#couchdb-couchdb35)
 - [dgraph](#dgraph-dgraphstandalonelatest)
 - [dynamodb](#dynamodb-amazondynamodb-locallatest)
 - [elasticmq](#elasticmq-softwaremillelasticmq-nativelatest)
@@ -504,6 +505,34 @@ SEARCH_COUCHBASE_PASSWORD=Foobar123!!
 - Needs Docker memory: give Docker 16 GB (see [docs/development.md](docs/development.md#memory)).
 ### Warning
 - The SDK must use the alternate address (the host ports): `network=external` in the connection string. Without it the SDK is told the container ports and can't connect.
+
+## couchdb (couchdb:3.5)
+### Commands
+```bash
+docker compose -f test-containers/compose.yaml --profile couchdb up -d
+docker compose -f test-containers/compose.yaml --profile couchdb stop
+docker compose -f test-containers/compose.yaml logs -f ly-couchdb
+curl -u 'leyyo:Foobar123!!' http://127.0.0.1:35984/_all_dbs
+```
+### Ports
+- 35984: HTTP API and Fauxton (-> 5984 in the container)
+### Urls
+- [localhost:35984](http://localhost:35984) -- HTTP API
+- [localhost:35984/_utils](http://localhost:35984/_utils) -- Fauxton, the web UI
+### Environments
+- USERNAME: `leyyo` (the server admin)
+- PASSWORD: `Foobar123!!`
+### Env
+```dotenv
+# document-mono (DocumentCouchdbConfig); the tests make a database per store, leyyo_test_<store>
+DOCUMENT_COUCHDB_URL=http://127.0.0.1:35984
+DOCUMENT_COUCHDB_USERNAME=leyyo
+DOCUMENT_COUCHDB_PASSWORD=Foobar123!!
+DOCUMENT_COUCHDB_DATABASE=leyyo_test
+```
+### Notes
+- One node: [config/couchdb/10-single-node.ini](config/couchdb/10-single-node.ini) sets `single_node = true`, so CouchDB creates `_users` and `_replicator` on its first start. Its name sorts before the image's `docker.ini`, the last file of `local.d`, where CouchDB writes what it changes at run time (the admin's hash, the uuid); the file in the repository stays as it is.
+- Mounted writable: the entrypoint changes the owner of every file below `/opt/couchdb/etc`, and stops on a read-only one.
 
 ## dgraph (dgraph/standalone:latest)
 ### Commands

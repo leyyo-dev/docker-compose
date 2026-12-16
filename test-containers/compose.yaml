@@ -500,6 +500,22 @@ services:
     volumes:
       - ly-cosmos-data:/data
 
+  # Apache CouchDB 3.5, one node (config/couchdb/10-single-node.ini makes _users and _replicator).
+  # host:      http://127.0.0.1:35984  leyyo / Foobar123!!  Fauxton http://localhost:35984/_utils
+  # container: http://ly-couchdb:5984
+  ly-couchdb:
+    image: couchdb:3.5
+    container_name: ly-couchdb
+    profiles: [couchdb]
+    environment:
+      COUCHDB_USER: leyyo
+      COUCHDB_PASSWORD: 'Foobar123!!'
+    ports:
+      - 35984:5984
+    volumes:
+      - ly-couchdb-data:/opt/couchdb/data
+      - ./config/couchdb/10-single-node.ini:/opt/couchdb/etc/local.d/10-single-node.ini
+
   # ================================================================ Wide-column stores
 
   # ScyllaDB 6.2 (Cassandra protocol), no authentication.
@@ -1321,6 +1337,7 @@ volumes:
   ly-mongo-atlas-mongot: { name: ly-mongo-atlas-mongot }
   ly-dynamodb-data: { name: ly-dynamodb-data }
   ly-cosmos-data: { name: ly-cosmos-data }
+  ly-couchdb-data: { name: ly-couchdb-data }
   ly-scylla-data: { name: ly-scylla-data }
   ly-hbase-data: { name: ly-hbase-data }
   ly-azurite-data: { name: ly-azurite-data }
