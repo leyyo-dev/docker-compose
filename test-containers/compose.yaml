@@ -99,6 +99,22 @@ services:
     volumes:
       - ly-redis-data:/data
 
+  # Upstash Redis REST (serverless-redis-http) over ly-redis: the REST API of @upstash/redis
+  # host:      http://127.0.0.1:38079, token leyyo-upstash-token
+  # container: http://ly-upstash:80
+  ly-upstash:
+    image: hiett/serverless-redis-http:latest
+    container_name: ly-upstash
+    profiles: [upstash]
+    depends_on: [ly-redis]
+    environment:
+      SRH_MODE: env
+      SRH_TOKEN: leyyo-upstash-token
+      SRH_CONNECTION_STRING: 'redis://leyyo:Foobar123!!@ly-redis:6379'
+  # container: @ly-redis:6379'
+    ports:
+      - 38079:80
+
   # web:       http://localhost:35540 (connected to ly-redis, or to RI_REDIS_HOST)
   ly-redis-insight:
     image: redis/redisinsight:latest

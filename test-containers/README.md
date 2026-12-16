@@ -115,6 +115,7 @@ A container on the stack's network (`ly`) uses the service name and the containe
 - [timescale](#timescale-timescaletimescaledblatest-pg17)
 - [twemproxy](#twemproxy-malexertwemproxylatest)
 - [typesense](#typesense-typesensetypesense290)
+- [upstash](#upstash-hiettserverless-redis-httplatest)
 - [victoria-metrics](#victoria-metrics-victoriametricsvictoria-metricslatest)
 - [weaviate](#weaviate-crweaviateiosemitechnologiesweaviatelatest)
 - [yugabyte](#yugabyte-yugabytedbyugabytelatest)
@@ -2097,6 +2098,32 @@ docker compose -f test-containers/compose.yaml logs -f ly-typesense
 SEARCH_TYPESENSE_NODES=http://localhost:38108
 SEARCH_TYPESENSE_API_KEY=Foobar123!!
 ```
+
+## upstash (hiett/serverless-redis-http:latest)
+### Commands
+```bash
+docker compose -f test-containers/compose.yaml --profile redis --profile upstash up -d
+docker compose -f test-containers/compose.yaml --profile upstash stop
+docker compose -f test-containers/compose.yaml logs -f ly-upstash
+curl -s -X POST http://127.0.0.1:38079 -H 'Content-Type: application/json' -H 'Authorization: Bearer leyyo-upstash-token' -d '["PING"]'
+```
+### Ports
+- 38079: the REST API of Upstash Redis (-> 80 in the container)
+### Urls
+- [127.0.0.1:38079](http://127.0.0.1:38079) -- REST API (no web UI), `POST` with a JSON command, `/pipeline`, `/multi-exec`
+### Environments
+- TOKEN: `leyyo-upstash-token`
+### Env
+```dotenv
+# cache-mono's @leyyo/cache-upstash
+CACHE_UPSTASH_URL=http://127.0.0.1:38079
+CACHE_UPSTASH_TOKEN=leyyo-upstash-token
+```
+### Notes
+- serverless-redis-http (SRH): the REST API of Upstash Redis in front of `ly-redis`, so `@upstash/redis` runs without an Upstash account. Its keys are those of `ly-redis` (database 0).
+- `SRH_CONNECTION_STRING` holds the password of `ly-redis` as it is: SRH does not decode `%21`.
+### Warning
+- Needs `ly-redis`: start the `redis` profile too, or every command fails with "Unable to connect to the Redis server".
 
 ## victoria-metrics (victoriametrics/victoria-metrics:latest)
 ### Commands
