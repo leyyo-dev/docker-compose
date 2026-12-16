@@ -355,6 +355,25 @@ services:
     volumes:
       - ly-oracle-data:/opt/oracle/oradata
 
+  # Firebird 5 (multi-arch). The image creates the user and the database on the first start.
+  # host:      127.0.0.1:33050/leyyo_test  leyyo / Foobar123!! (SYSDBA: Foobar123!!)
+  ly-firebird:
+    image: firebirdsql/firebird:5
+    container_name: ly-firebird
+    profiles: [firebird]
+    environment:
+      FIREBIRD_ROOT_PASSWORD: 'Foobar123!!'
+      FIREBIRD_USER: leyyo
+      FIREBIRD_PASSWORD: 'Foobar123!!'
+      FIREBIRD_DATABASE: leyyo_test.fdb
+      FIREBIRD_DATABASE_DEFAULT_CHARSET: UTF8
+      # a database named without a folder is found in the data folder: leyyo_test.fdb
+      FIREBIRD_CONF_DatabaseAccess: Restrict /var/lib/firebird/data
+    ports:
+      - 33050:3050
+    volumes:
+      - ly-firebird-data:/var/lib/firebird/data
+
   # ================================================================ NewSQL
 
   # host:      127.0.0.1:56257  root (no password, --insecure)  web http://localhost:38090
@@ -1291,6 +1310,7 @@ volumes:
   ly-mysql-data: { name: ly-mysql-data }
   ly-mssql-data: { name: ly-mssql-data }
   ly-oracle-data: { name: ly-oracle-data }
+  ly-firebird-data: { name: ly-firebird-data }
   ly-cockroach-data: { name: ly-cockroach-data }
   ly-yugabyte-data: { name: ly-yugabyte-data }
   ly-tidb-data: { name: ly-tidb-data }

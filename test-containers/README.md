@@ -1,6 +1,6 @@
 # test-containers
 
-The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use these `ly-*` containers; samet-it and impala keep the `my-*` containers of the global catalog (`~/projects/manage/docker/README.md`). A server missing here is used from the global catalog until it is added. 73 servers, 74 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and has no section of its own.
+The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use these `ly-*` containers; samet-it and impala keep the `my-*` containers of the global catalog (`~/projects/manage/docker/README.md`). A server missing here is used from the global catalog until it is added. 74 servers, 75 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and has no section of its own.
 
 [docs/values.md](docs/values.md) · [docs/development.md](docs/development.md)
 
@@ -63,6 +63,7 @@ A container on the stack's network (`ly`) uses the service name and the containe
 - [elasticmq](#elasticmq-softwaremillelasticmq-nativelatest)
 - [elasticsearch](#elasticsearch-elasticsearch915)
 - [fake-gcs](#fake-gcs-fsouzafake-gcs-serverlatest)
+- [firebird](#firebird-firebirdsqlfirebird5)
 - [firestore-emulator](#firestore-emulator-gcriogooglecomcloudsdktoolgoogle-cloud-cliemulators)
 - [ftp](#ftp-delferalpine-ftp-server)
 - [garage](#garage-dxflrsgaragev210)
@@ -626,6 +627,36 @@ BUCKET_GCS_NAME=leyyo-test
 ```
 ### Notes
 - `-external-url` makes its upload URLs carry the host port.
+
+## firebird (firebirdsql/firebird:5)
+### Commands
+```bash
+docker compose -f test-containers/compose.yaml --profile firebird up -d
+docker compose -f test-containers/compose.yaml --profile firebird stop
+docker compose -f test-containers/compose.yaml logs -f ly-firebird
+docker exec -it ly-firebird isql -user leyyo -password 'Foobar123!!' localhost:leyyo_test.fdb
+```
+### Ports
+- 33050: Firebird wire protocol (-> 3050 in the container)
+### Urls
+- [127.0.0.1:33050/leyyo_test.fdb](http://127.0.0.1:33050) -- Firebird (TCP, no web UI)
+### Environments
+- USERNAME: `leyyo` (and the fixed `SYSDBA`)
+- PASSWORD: `Foobar123!!` (both)
+- DATABASE: `leyyo_test.fdb` (UTF8, in `/var/lib/firebird/data`)
+### Env
+```dotenv
+# sql-mono (SqlFirebirdConfig)
+SQL_FIREBIRD_HOST=127.0.0.1
+SQL_FIREBIRD_PORT=33050
+SQL_FIREBIRD_DATABASE=leyyo_test.fdb
+SQL_FIREBIRD_USER=leyyo
+SQL_FIREBIRD_PASSWORD=Foobar123!!
+```
+### Notes
+- Firebird 5, multi-arch (runs natively on arm64). The image creates the user and the database on the first start; the data stays in the volume `ly-firebird-data`.
+- `DatabaseAccess = Restrict /var/lib/firebird/data` (`FIREBIRD_CONF_DatabaseAccess`) lets a client name the database without its folder (`leyyo_test.fdb`); without it the server answers with an I/O error.
+- The server's wire encryption is on by default; the driver needs no TLS setting on loopback.
 
 ## firestore-emulator (gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators)
 ### Commands
