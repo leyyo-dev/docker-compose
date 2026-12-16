@@ -36,7 +36,7 @@ Docker Compose stacks of leyyo: the servers that the leyyo projects run and test
 | ----------------------------------- | --------------------------------------------------------------------------------- |
 | [test-containers](test-containers/) | the leyyo catalog: every server the leyyo projects use, one compose profile each |
 
-Every service, container, volume and image built here is named `ly-*`, the compose project is `leyyo-resources` and its network `ly`. A `ly-*` container's host port is the port of the server's `my-*` container in the global Docker catalog plus 30000 (`ly-postgres` on 35432), so the two run side by side.
+Every service, container, volume and image built here is named `ly-*`, the compose project is `leyyo-resources` and its network `ly`. A `ly-*` container's host port is the server's usual port plus 30000 (`ly-postgres` on 35432), so it never collides with a server on its usual port.
 
 ## Commands
 

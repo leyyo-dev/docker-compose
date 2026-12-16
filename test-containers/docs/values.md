@@ -15,7 +15,7 @@ None. The stack runs its own servers and calls no other project; only the web UI
 
 ## Keys of `.env`
 
-Users, passwords and ports are fixed in `compose.yaml` (`leyyo` / `Foobar123!!`, host port = the global catalog's port + 30000); `.env` only picks the profiles and points the web UIs elsewhere.
+Users, passwords and ports are fixed in `compose.yaml` (`leyyo` / `Foobar123!!`, host port = the server's usual port + 30000); `.env` only picks the profiles and points the web UIs elsewhere.
 
 | Name | Type | Default / required / secret |
 | --- | --- | --- |
