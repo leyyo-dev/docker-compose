@@ -387,17 +387,22 @@ services:
     volumes:
       - ly-cockroach-data:/cockroach/cockroach-data
 
+  # Runs as root: the image's user (yugabyte, uid 10001) can't write the volumes, whose mount
+  # points Docker creates as root ("PermissionError /home/yugabyte/yb_data/conf").
   # host:      127.0.0.1:35433  yugabyte (no password)  web http://localhost:45433
   ly-yugabyte:
     image: yugabytedb/yugabyte:latest
     container_name: ly-yugabyte
     profiles: [yugabyte]
+    user: root
     command: [bin/yugabyted, start, --background=false, --base_dir=/home/yugabyte/yb_data]
     ports:
       - 35433:5433
       - 45433:15433
     volumes:
       - ly-yugabyte-data:/home/yugabyte/yb_data
+      - ly-yugabyte-disk0:/mnt/disk0
+      - ly-yugabyte-disk1:/mnt/disk1
 
   # host:      127.0.0.1:34000  root (no password)  status http://localhost:40080
   ly-tidb:
@@ -1328,6 +1333,8 @@ volumes:
   ly-firebird-data: { name: ly-firebird-data }
   ly-cockroach-data: { name: ly-cockroach-data }
   ly-yugabyte-data: { name: ly-yugabyte-data }
+  ly-yugabyte-disk0: { name: ly-yugabyte-disk0 }
+  ly-yugabyte-disk1: { name: ly-yugabyte-disk1 }
   ly-tidb-data: { name: ly-tidb-data }
   ly-mongo-db: { name: ly-mongo-db }
   ly-mongo-configdb: { name: ly-mongo-configdb }

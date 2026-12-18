@@ -2261,3 +2261,9 @@ NEWSQL_YUGABYTEDB_PORT=35433
 NEWSQL_YUGABYTEDB_DATABASE=yugabyte
 NEWSQL_YUGABYTEDB_USER=yugabyte
 ```
+### Notes
+- Runs as root: the image's own user (`yugabyte`, uid 10001) can't write the volumes, whose mount
+  points Docker creates as root; as that user it stops at start with
+  `PermissionError /home/yugabyte/yb_data/conf`.
+- Data in `ly-yugabyte-data`; the image's `/mnt/disk0` (cores) and `/mnt/disk1` are given
+  `ly-yugabyte-disk0` and `ly-yugabyte-disk1`, so no anonymous volume is created.
