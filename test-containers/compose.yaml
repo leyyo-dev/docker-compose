@@ -752,6 +752,25 @@ services:
     volumes:
       - ly-kibana-data:/usr/share/kibana/data
 
+  # Elastic APM Server 9 on ly-elasticsearch (start both profiles), secret token Foobar123!!; it
+  # writes the events into Elasticsearch's data streams (logs-apm.error-default, ...), whose
+  # templates Elasticsearch installs itself. Keeps nothing of its own, so no volume.
+  # host:      http://127.0.0.1:38200
+  ly-apm-server:
+    image: docker.elastic.co/apm/apm-server:9.1.5
+    container_name: ly-apm-server
+    profiles: [apm-server]
+    command:
+      - -e
+      - -E
+      - apm-server.host=0.0.0.0:8200
+      - -E
+      - 'apm-server.auth.secret_token=Foobar123!!'
+      - -E
+      - output.elasticsearch.hosts=["ly-elasticsearch:9200"]
+    ports:
+      - 38200:8200
+
   # host:      http://localhost:37700  master key Foobar123!!
   ly-meilisearch:
     image: getmeili/meilisearch:latest

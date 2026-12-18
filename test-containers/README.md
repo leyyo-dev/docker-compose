@@ -1,6 +1,6 @@
 # test-containers
 
-The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use only these `ly-*` containers; a server missing here is added here first (docs/development.md), then used. 75 servers, 76 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and has no section of its own.
+The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use only these `ly-*` containers; a server missing here is added here first (docs/development.md), then used. 76 servers, 77 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and has no section of its own.
 
 [docs/values.md](docs/values.md) · [docs/development.md](docs/development.md)
 
@@ -45,6 +45,7 @@ Verdaccio (the shared npm registry at `http://localhost:4873`, not a test server
 
 ## Contents
 
+- [apm-server](#apm-server-dockerelasticcoapmapm-server915)
 - [arangodb](#arangodb-arangodb312)
 - [arcadedb](#arcadedb-arcadedataarcadedblatest)
 - [aspire-dashboard](#aspire-dashboard-mcrmicrosoftcomdotnetaspire-dashboard1365)
@@ -121,6 +122,34 @@ Verdaccio (the shared npm registry at `http://localhost:4873`, not a test server
 - [victoria-metrics](#victoria-metrics-victoriametricsvictoria-metricslatest)
 - [weaviate](#weaviate-crweaviateiosemitechnologiesweaviatelatest)
 - [yugabyte](#yugabyte-yugabytedbyugabytelatest)
+
+## apm-server (docker.elastic.co/apm/apm-server:9.1.5)
+### Commands
+```bash
+docker compose -f test-containers/compose.yaml --profile elasticsearch --profile apm-server up -d
+docker compose -f test-containers/compose.yaml --profile apm-server --profile elasticsearch stop
+docker compose -f test-containers/compose.yaml logs -f ly-apm-server
+curl -H 'Authorization: Bearer Foobar123!!' http://127.0.0.1:38200/   # publish_ready: true when Elasticsearch is up
+```
+### Ports
+- 38200: intake API of the APM agents (-> 8200 in the container)
+### Urls
+- [127.0.0.1:38200](http://127.0.0.1:38200) -- server information (no web UI; the errors are seen in [kibana](#kibana-kibana915) or read from Elasticsearch)
+- [localhost:39201/logs-apm.error-*/_search](http://localhost:39201/logs-apm.error-*/_search) -- the errors it wrote, in [elasticsearch](#elasticsearch-elasticsearch915)
+### Environments
+- SECRET TOKEN: `Foobar123!!` (sent as `Authorization: Bearer ...`)
+### Env
+```dotenv
+# error-mono (@leyyo/error-elastic); ERROR_ELASTIC_ELASTICSEARCH_URL is read by its tests only
+ERROR_ELASTIC_SERVER_URL=http://127.0.0.1:38200
+ERROR_ELASTIC_SECRET_TOKEN=Foobar123!!
+ERROR_ELASTIC_ELASTICSEARCH_URL=http://127.0.0.1:39201
+```
+### Notes
+- Writes into [elasticsearch](#elasticsearch-elasticsearch915) (`ly-elasticsearch:9200` on the stack's network); start both profiles. Elasticsearch installs the templates of the APM data streams itself (`logs-apm.error-default`, `traces-apm-default`, ...), so neither Kibana nor the APM integration is needed.
+- The same version as Elasticsearch, always.
+- Keeps nothing of its own, so no volume; the events live in Elasticsearch's volume.
+- Light by itself (about 100 MB), heavy with Elasticsearch: stop both after the work.
 
 ## arangodb (arangodb:3.12)
 ### Commands
@@ -629,9 +658,12 @@ docker compose -f test-containers/compose.yaml logs -f ly-elasticsearch
 ```dotenv
 # search-mono
 SEARCH_ELASTIC_NODES=http://localhost:39201
+# error-mono (its tests read back what ly-apm-server wrote)
+ERROR_ELASTIC_ELASTICSEARCH_URL=http://127.0.0.1:39201
 ```
 ### Notes
 - Single node, security off, 512 MB heap.
+- [apm-server](#apm-server-dockerelasticcoapmapm-server915) writes into it.
 
 ## fake-gcs (fsouza/fake-gcs-server:latest)
 ### Commands
