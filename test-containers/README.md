@@ -1609,6 +1609,8 @@ docker compose -f test-containers/compose.yaml logs -f ly-ollama
 # once, after the first start: the models of the tests
 docker exec ly-ollama ollama pull qwen2.5:1.5b
 docker exec ly-ollama ollama pull all-minilm
+# the chat model with 8 threads: with every vCPU of the Docker VM (the default) a token takes over a second
+docker exec ly-ollama sh -c 'printf "FROM qwen2.5:1.5b\nPARAMETER num_thread 8\n" > /tmp/Modelfile && ollama create leyyo-test -f /tmp/Modelfile'
 ```
 ### Ports
 - 41434: Ollama API (-> 11434 in the container)
@@ -1618,16 +1620,16 @@ docker exec ly-ollama ollama pull all-minilm
 ### Environments
 - USERNAME: `<empty>`
 - PASSWORD: `<empty>` (the OpenAI driver sends `ollama` as its key)
-- MODELS: `qwen2.5:1.5b`, `all-minilm` (embeddings)
+- MODELS: `leyyo-test` (`qwen2.5:1.5b` with `num_thread 8`), `all-minilm` (embeddings)
 ### Env
 ```dotenv
 # llm-mono (the Ollama driver, and the OpenAI driver at /v1)
 LLM_OLLAMA_BASE_URL=http://localhost:41434
-LLM_OLLAMA_MODEL=qwen2.5:1.5b
+LLM_OLLAMA_MODEL=leyyo-test
 LLM_OLLAMA_EMBEDDING_MODEL=all-minilm
 LLM_OPENAI_BASE_URL=http://localhost:41434/v1
 LLM_OPENAI_API_KEY=ollama
-LLM_OPENAI_MODEL=qwen2.5:1.5b
+LLM_OPENAI_MODEL=leyyo-test
 LLM_OPENAI_EMBEDDING_MODEL=all-minilm
 ```
 ### Warning
