@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/docker-compose",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "private": true,
   "description": "Docker Compose stacks of leyyo: the servers its projects run and test against",
   "keywords": [

@@ -2366,6 +2366,9 @@ docker exec -it ly-vault vault read transit/keys/leyyo
 # protect-mono (@leyyo/protect-vault); read by its tests only, which make and delete transit keys of their own
 PROTECT_VAULT_URL=http://127.0.0.1:38201
 PROTECT_VAULT_TOKEN=Foobar123!!
+# app-mono (@leyyo/app-config-vault); read by its tests only, which write secrets, mounts, policies and tokens of their own and delete them
+APP_VAULT_URL=http://127.0.0.1:38201
+APP_VAULT_TOKEN=Foobar123!!
 ```
 ### Notes
 - HashiCorp Vault 2.2 in dev mode: unsealed, plain HTTP, the root token fixed. Light (about 150 MB).
