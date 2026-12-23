@@ -744,7 +744,7 @@ curl -s -H "Authorization: Bearer $T" "$EX/projects/$(curl -s -H "Authorization:
 ```dotenv
 # error-mono (@leyyo/error-exceptionless); the user's sign-in is read by its tests only
 ERROR_EXCEPTIONLESS_SERVER_URL=http://127.0.0.1:35200
-ERROR_EXCEPTIONLESS_API_KEY=<the API key of the project leyyo-test of ly-exceptionless>
+# the tests read the project's API key from the server by the sign-in; an application takes it from the last command above
 ERROR_EXCEPTIONLESS_USER_EMAIL=leyyo@example.com
 ERROR_EXCEPTIONLESS_USER_PASSWORD=Foobar123!!
 ```
