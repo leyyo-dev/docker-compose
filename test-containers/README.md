@@ -1927,6 +1927,7 @@ docker exec -it ly-rabbitmq rabbitmqctl list_queues
 ```dotenv
 # broker-mono
 BROKER_RABBITMQ_URL=amqp://leyyo:Foobar123!!@127.0.0.1:35672
+BROKER_RABBITMQ_MANAGEMENT_URL=http://127.0.0.1:45672
 ```
 
 ## redis (redis:8)
