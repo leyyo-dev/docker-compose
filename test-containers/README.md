@@ -1,6 +1,6 @@
 # test-containers
 
-The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use only these `ly-*` containers; a server missing here is added here first (docs/development.md), then used. 79 servers, 81 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and `ly-exceptionless-elasticsearch` to [exceptionless](#exceptionless-exceptionlessapplatest); they have no section of their own.
+The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use only these `ly-*` containers; a server missing here is added here first (docs/development.md), then used. 80 servers, 82 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and `ly-exceptionless-elasticsearch` to [exceptionless](#exceptionless-exceptionlessapplatest); they have no section of their own.
 
 [docs/values.md](docs/values.md) · [docs/development.md](docs/development.md)
 
@@ -111,6 +111,7 @@ Verdaccio (the shared npm registry at `http://localhost:4873`, not a test server
 - [redis-cluster](#redis-cluster-grokzenredis-cluster7010)
 - [redis-insight](#redis-insight-redisredisinsightlatest)
 - [redpanda](#redpanda-redpandadataredpandav2627)
+- [schema-registry](#schema-registry-apicurioapicurio-registry34)
 - [scylla](#scylla-scylladbscylla62)
 - [seaweedfs](#seaweedfs-chrislusfseaweedfslatest)
 - [solr](#solr-solr9)
@@ -2049,6 +2050,36 @@ BROKER_KAFKA_BROKERS=localhost:49092
 - Dev-container mode; topics are not created automatically.
 ### Warning
 - In memory only (on a volume of Docker Desktop it stops at start): a restart starts empty.
+
+## schema-registry (apicurio/apicurio-registry:3.4)
+### Commands
+```bash
+docker compose -f test-containers/compose.yaml --profile schema-registry up -d
+docker compose -f test-containers/compose.yaml --profile schema-registry stop
+docker compose -f test-containers/compose.yaml logs -f ly-schema-registry
+curl http://127.0.0.1:38089/apis/ccompat/v7/subjects
+```
+### Ports
+- 38089: REST APIs and web UI (-> 8080 in the container; 38080 is `ly-kafka-ui`'s)
+### Urls
+- [localhost:38089](http://localhost:38089) -- web UI
+- [127.0.0.1:38089/apis/ccompat/v7](http://127.0.0.1:38089/apis/ccompat/v7/subjects) -- the Confluent Schema Registry API (`/subjects`, `/schemas/ids/{id}`, `/compatibility`, `/config`)
+- [127.0.0.1:38089/apis/registry/v3](http://127.0.0.1:38089/apis/registry/v3/system/info) -- Apicurio's own API
+- [127.0.0.1:38089/health/ready](http://127.0.0.1:38089/health/ready) -- health
+### Environments
+- USERNAME: `<empty>`
+- PASSWORD: `<empty>`
+### Env
+```dotenv
+# broker-mono (@leyyo/broker-schema-registry); its tests make subjects of their own and delete them
+BROKER_SCHEMA_REGISTRY_URL=http://127.0.0.1:38089/apis/ccompat/v7
+```
+### Notes
+- Apicurio Registry 3.4, which also serves the Confluent Schema Registry API (v7) below `/apis/ccompat/v7`; it needs no Kafka. No authentication. Light (about 400 MB).
+- The compatibility of a subject is `NONE` until it is set (`PUT /config/{subject}`); Confluent's own registry starts with `BACKWARD`.
+- The image declares no volume.
+### Warning
+- In memory only: a restart starts empty, and the schema ids start at 1 again, so a message that carries an id of before the restart names another schema or none.
 
 ## scylla (scylladb/scylla:6.2)
 ### Commands

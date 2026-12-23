@@ -1112,6 +1112,17 @@ services:
     volumes:
       - ly-rabbitmq-data:/var/lib/rabbitmq
 
+  # Apicurio Registry 3.4, in memory only, no authentication: a schema registry that also serves
+  # the Confluent Schema Registry API (ccompat). 38080 is ly-kafka-ui's, so 38089.
+  # host:      http://127.0.0.1:38089/apis/ccompat/v7 (Confluent API)  web http://localhost:38089
+  # container: http://ly-schema-registry:8080/apis/ccompat/v7
+  ly-schema-registry:
+    image: apicurio/apicurio-registry:3.4
+    container_name: ly-schema-registry
+    profiles: [schema-registry]
+    ports:
+      - 38089:8080
+
   # NATS 2 with JetStream, no authentication.
   # host:      127.0.0.1:44222  monitoring http://localhost:38222
   ly-nats:
