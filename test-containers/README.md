@@ -2194,6 +2194,11 @@ docker compose -f test-containers/compose.yaml --profile temporal up -d
 docker compose -f test-containers/compose.yaml --profile temporal stop
 docker compose -f test-containers/compose.yaml logs -f ly-temporal
 ```
+Once, before the first start: the image runs as user `temporal` (1000), a new volume belongs to
+root, and the server then stops with "unable to create SQLite admin DB".
+```bash
+docker run --rm -v ly-temporal-data:/data alpine chown 1000:1000 /data
+```
 ### Ports
 - 47233: frontend, gRPC (-> 7233 in the container)
 - 48233: web UI (-> 8233 in the container)
