@@ -1138,15 +1138,15 @@ services:
     volumes:
       - ./config/elasticmq/elasticmq.conf:/opt/elasticmq.conf:ro
 
-  # LocalStack with SNS and SQS; queue URLs by path, with the host port. Any access key and
-  # secret. The image may ask for an account: set LOCALSTACK_AUTH_TOKEN in .env.
+  # LocalStack with SNS, SQS and KMS; queue URLs by path, with the host port. Any access key and
+  # secret. The image asks for an account: set LOCALSTACK_AUTH_TOKEN in .env.
   # host:      http://127.0.0.1:34566
   ly-localstack:
     image: localstack/localstack:latest
     container_name: ly-localstack
     profiles: [localstack]
     environment:
-      SERVICES: sns,sqs
+      SERVICES: sns,sqs,kms
       LOCALSTACK_HOST: 127.0.0.1:34566
       SQS_ENDPOINT_STRATEGY: path
       LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:-}
@@ -1227,6 +1227,98 @@ services:
       - 48888:18888
       - 48889:18889
       - 48890:18890
+
+  # Errbit (the Airbrake notice API), amd64 (emulated on Apple silicon). Its data lives in
+  # ly-mongo (database errbit): start the mongo profile too. Needs a one-time setup (the admin
+  # user, the app and its API key): see README.md. 38080 is ly-kafka-ui's, so 38087.
+  # host:      http://127.0.0.1:38087  leyyo@example.com / Foobar123!!
+  # container: http://ly-errbit:8080
+  ly-errbit:
+    image: errbit/errbit:latest
+    platform: linux/amd64
+    container_name: ly-errbit
+    profiles: [errbit]
+    environment:
+      HTTP_PORT: 8080
+      MONGO_URL: mongodb://ly-mongo:27017/errbit?directConnection=true
+      ERRBIT_HOST: 127.0.0.1:38087
+      ERRBIT_DISABLE_FORCE_SSL: 'true'
+      ERRBIT_USER_HAS_USERNAME: 'true'
+      ERRBIT_ADMIN_USER: leyyo
+      ERRBIT_ADMIN_EMAIL: leyyo@example.com
+      ERRBIT_ADMIN_PASSWORD: 'Foobar123!!'
+      GITHUB_AUTHENTICATION: 'false'
+      GOOGLE_AUTHENTICATION: 'false'
+    ports:
+      - 38087:8080
+
+  # Elasticsearch 8.19 of ly-exceptionless: Exceptionless's own image (multi-arch), with the
+  # mapper-size plugin its event indices need, which ly-elasticsearch lacks; no host port.
+  # Starts with the exceptionless profile.
+  ly-exceptionless-elasticsearch:
+    image: exceptionless/elasticsearch:8.19.22
+    container_name: ly-exceptionless-elasticsearch
+    profiles: [exceptionless]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: 'false'
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - ly-exceptionless-elasticsearch-data:/usr/share/elasticsearch/data
+
+  # Exceptionless 8 (the API, the jobs and the web UI in one container), amd64 (emulated on
+  # Apple silicon; heavy: start it alone), Elasticsearch in ly-exceptionless-elasticsearch. Not
+  # the all-in-one image: the Elasticsearch inside it does not start under the emulation. Needs a
+  # one-time setup (the first user, whose project holds the API key): see README.md.
+  # host:      http://127.0.0.1:35200  leyyo@example.com / Foobar123!!
+  # container: http://ly-exceptionless:8080
+  ly-exceptionless:
+    image: exceptionless/app:latest
+    platform: linux/amd64
+    container_name: ly-exceptionless
+    profiles: [exceptionless]
+    depends_on: [ly-exceptionless-elasticsearch]
+    environment:
+      EX_BaseURL: http://127.0.0.1:35200
+      EX_ConnectionStrings__Elasticsearch: server=http://ly-exceptionless-elasticsearch:9200
+    ports:
+      - 35200:8080
+    volumes:
+      - ly-exceptionless-storage:/app/storage
+
+  # ================================================================ Secrets and keys
+
+  # HashiCorp Vault 2.2 in dev mode: unsealed, in memory only, root token Foobar123!!. Every
+  # start enables the transit engine and makes the transit key leyyo (aes256-gcm96), since a
+  # restart starts empty. 38200 is ly-apm-server's, so 38201.
+  # host:      http://127.0.0.1:38201  token Foobar123!!
+  # container: http://ly-vault:8200
+  ly-vault:
+    image: hashicorp/vault:2.2
+    container_name: ly-vault
+    profiles: [vault]
+    cap_add: [IPC_LOCK]
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: 'Foobar123!!'
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://127.0.0.1:8200
+      VAULT_TOKEN: 'Foobar123!!'
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        docker-entrypoint.sh server -dev &
+        server=$$!
+        trap 'kill -TERM $$server' TERM INT
+        until vault status > /dev/null 2>&1; do sleep 1; done
+        vault secrets enable transit
+        vault write -f transit/keys/leyyo type=aes256-gcm96
+        wait $$server
+    ports:
+      - 38201:8200
+    volumes:
+      - ly-vault-file:/vault/file
+      - ly-vault-logs:/vault/logs
 
   # ================================================================ Directory, legacy systems, scanning
 
@@ -1419,3 +1511,7 @@ volumes:
   ly-openssh-config: { name: ly-openssh-config }
   ly-ftp-data: { name: ly-ftp-data }
   ly-clamav-data: { name: ly-clamav-data }
+  ly-exceptionless-elasticsearch-data: { name: ly-exceptionless-elasticsearch-data }
+  ly-exceptionless-storage: { name: ly-exceptionless-storage }
+  ly-vault-file: { name: ly-vault-file }
+  ly-vault-logs: { name: ly-vault-logs }

@@ -1,12 +1,12 @@
 # test-containers
 
-The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use only these `ly-*` containers; a server missing here is added here first (docs/development.md), then used. 76 servers, 77 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and has no section of its own.
+The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use only these `ly-*` containers; a server missing here is added here first (docs/development.md), then used. 79 servers, 81 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and `ly-exceptionless-elasticsearch` to [exceptionless](#exceptionless-exceptionlessapplatest); they have no section of their own.
 
 [docs/values.md](docs/values.md) · [docs/development.md](docs/development.md)
 
 ## Rules
 
-- **Names.** Every service, container, volume and image built here starts with `ly-`; the compose project is `leyyo-resources` (its group in Docker Desktop) and its network `ly`; the containers and volumes keep their `ly-*` names. Each service has a profile named after it without `ly-` (`ly-postgres` -> `postgres`); `ly-milvus` and `ly-milvus-etcd` share `milvus`. The section headings below are the profile names, with the image.
+- **Names.** Every service, container, volume and image built here starts with `ly-`; the compose project is `leyyo-resources` (its group in Docker Desktop) and its network `ly`; the containers and volumes keep their `ly-*` names. Each service has a profile named after it without `ly-` (`ly-postgres` -> `postgres`); `ly-milvus` and `ly-milvus-etcd` share `milvus`, `ly-exceptionless` and `ly-exceptionless-elasticsearch` share `exceptionless`. The section headings below are the profile names, with the image.
 - **Ports.** The host port of a `ly-*` container is the server's usual port plus **30000** (`ly-postgres` 5432 -> 35432, `ly-couchbase` 11210 -> 41210). So the `ly-*` ports never collide with a server on its usual port nor with the local ports of applications (4200–4299, 6006, 7100–7299). The exceptions: `ly-weaviate`'s gRPC port, 50051 + 30000 is past 65535, is **30051**; `ly-lambda` takes **39070**. A port that falls in macOS's dynamic range is noted in its section.
 - **Announced ports.** A server that tells its clients where to connect is told the host port; its section says so.
 - **Users.** The user is `leyyo` wherever it can be set; a fixed user of the image is named (`sa`, `neo4j`, `root`, `SYS`, `SYSTEM`). Every password that can be set is `Foobar123!!`, also the free-form keys and secrets (S3 secret keys, API and master keys, the lldap JWT secret); a value the server generates or fixes in its own format stays (the Garage keys). In a shell the password stands in single quotes (`'Foobar123!!'`), so zsh doesn't expand `!!`; in a URL (`postgres://`, `mysql://`, `mongodb://`, `redis://`, `amqp://`) `!` needs no percent-encoding. Keys fixed by an image (Azurite, the Cosmos DB emulator) stay as they are. A server whose tests run without authentication runs without it here too.
@@ -33,7 +33,7 @@ docker volume rm ly-postgres-data                      # after `docker compose r
 
 ## One-time setup
 
-Most servers set themselves up on start. These need a step once, after their first start, written in their Commands and Warning: [ftp](#ftp-delferalpine-ftp-server), [garage](#garage-dxflrsgaragev210), [ldap](#ldap-lldaplldapstable), [ollama](#ollama-ollamaollamalatest), [openssh](#openssh-lscriolinuxserveropenssh-serverlatest).
+Most servers set themselves up on start. These need a step once, after their first start, written in their Commands and Warning: [errbit](#errbit-errbiterrbitlatest), [exceptionless](#exceptionless-exceptionlessapplatest), [ftp](#ftp-delferalpine-ftp-server), [garage](#garage-dxflrsgaragev210), [ldap](#ldap-lldaplldapstable), [ollama](#ollama-ollamaollamalatest), [openssh](#openssh-lscriolinuxserveropenssh-serverlatest).
 
 ## Connecting from a container of this stack
 
@@ -64,6 +64,8 @@ Verdaccio (the shared npm registry at `http://localhost:4873`, not a test server
 - [dynamodb](#dynamodb-amazondynamodb-locallatest)
 - [elasticmq](#elasticmq-softwaremillelasticmq-nativelatest)
 - [elasticsearch](#elasticsearch-elasticsearch915)
+- [errbit](#errbit-errbiterrbitlatest)
+- [exceptionless](#exceptionless-exceptionlessapplatest)
 - [fake-gcs](#fake-gcs-fsouzafake-gcs-serverlatest)
 - [firebird](#firebird-firebirdsqlfirebird5)
 - [firestore-emulator](#firestore-emulator-gcriogooglecomcloudsdktoolgoogle-cloud-cliemulators)
@@ -119,6 +121,7 @@ Verdaccio (the shared npm registry at `http://localhost:4873`, not a test server
 - [twemproxy](#twemproxy-malexertwemproxylatest)
 - [typesense](#typesense-typesensetypesense290)
 - [upstash](#upstash-hiettserverless-redis-httplatest)
+- [vault](#vault-hashicorpvault22)
 - [victoria-metrics](#victoria-metrics-victoriametricsvictoria-metricslatest)
 - [weaviate](#weaviate-crweaviateiosemitechnologiesweaviatelatest)
 - [yugabyte](#yugabyte-yugabytedbyugabytelatest)
@@ -665,6 +668,93 @@ ERROR_ELASTIC_ELASTICSEARCH_URL=http://127.0.0.1:39201
 - Single node, security off, 512 MB heap.
 - [apm-server](#apm-server-dockerelasticcoapmapm-server915) writes into it.
 
+## errbit (errbit/errbit:latest)
+### Commands
+```bash
+docker compose -f test-containers/compose.yaml --profile mongo --profile errbit up -d
+docker compose -f test-containers/compose.yaml --profile errbit stop
+docker compose -f test-containers/compose.yaml logs -f ly-errbit
+curl 'http://127.0.0.1:38087/api/v1/problems.json?auth_token=Foobar123!!'   # the problems it holds
+
+# once, after the first start: the indexes and the admin user, then the app of the tests with its API key and the user's API token
+docker exec ly-errbit bin/rails errbit:bootstrap
+docker exec -e LY_KEY='Foobar123!!' ly-errbit bin/rails runner 'app = App.find_or_initialize_by(name: "leyyo-test"); app.api_key = ENV["LY_KEY"]; app.save!; user = User.find_by(email: "leyyo@example.com"); user.authentication_token = ENV["LY_KEY"]; user.save!'
+```
+### Ports
+- 38087: web UI and the notice API (-> 8080 in the container; 38080 is `ly-kafka-ui`'s)
+### Urls
+- [127.0.0.1:38087](http://127.0.0.1:38087) -- web UI (sign in with the user below)
+- [127.0.0.1:38087/api/v3/projects/1/notices](http://127.0.0.1:38087/api/v3/projects/1/notices) -- the Airbrake notice API (`POST`, the key of the app as `Authorization: Bearer ...`)
+- [127.0.0.1:38087/api/v1/problems.json](http://127.0.0.1:38087/api/v1/problems.json) -- the problems, with `?auth_token=` of a user
+### Environments
+- USERNAME: `leyyo` (signs in with the e-mail `leyyo@example.com`)
+- PASSWORD: `Foobar123!!`
+- APP: `leyyo-test`, API KEY `Foobar123!!`
+- USER API TOKEN: `Foobar123!!`
+- DATABASE: `errbit`, in [mongo](#mongo-mongo8)
+### Env
+```dotenv
+# error-mono (@leyyo/error-airbrake); ERROR_AIRBRAKE_ERRBIT_TOKEN is read by its tests only
+ERROR_AIRBRAKE_HOST=http://127.0.0.1:38087
+ERROR_AIRBRAKE_PROJECT_ID=1
+ERROR_AIRBRAKE_PROJECT_KEY=Foobar123!!
+ERROR_AIRBRAKE_ERRBIT_TOKEN=Foobar123!!
+```
+### Notes
+- Errbit, the self-hosted server of the Airbrake notice API; amd64, emulated on Apple silicon (heavy: stop it after its tests). Its first answer takes about 20 seconds.
+- Keeps its data in [mongo](#mongo-mongo8) (`ly-mongo:27017`, database `errbit`, `directConnection=true` since the replica set names itself `localhost`); start both profiles. No volume of its own.
+- It finds the app by the key, so any project id does (`1`). The key is taken from `Authorization: Bearer ...`, `X-Airbrake-Token` or `?key=`; a user's API token only as the `auth_token` parameter.
+### Warning
+- Needs a step once, after its first start (the commands marked "once" above), and again after the database `errbit` is dropped; without it there is no user and no app, and every notice is refused with 422.
+
+## exceptionless (exceptionless/app:latest)
+### Commands
+```bash
+docker compose -f test-containers/compose.yaml --profile exceptionless up -d
+docker compose -f test-containers/compose.yaml --profile exceptionless stop
+docker compose -f test-containers/compose.yaml logs -f ly-exceptionless
+docker compose -f test-containers/compose.yaml logs -f ly-exceptionless-elasticsearch
+curl http://127.0.0.1:35200/health   # Healthy, about a minute after the start
+
+# once, after the first start (needs jq): the first user, its organization and the project of the tests
+EX=http://127.0.0.1:35200/api/v2
+T=$(curl -s -H 'Content-Type: application/json' -d '{"name":"leyyo","email":"leyyo@example.com","password":"Foobar123!!"}' $EX/auth/signup | jq -r .token)
+O=$(curl -s -H "Authorization: Bearer $T" -H 'Content-Type: application/json' -d '{"name":"leyyo"}' $EX/organizations | jq -r .id)
+curl -s -H "Authorization: Bearer $T" -H 'Content-Type: application/json' -d "{\"organization_id\":\"$O\",\"name\":\"leyyo-test\"}" $EX/projects
+
+# the API key of the project (ERROR_EXCEPTIONLESS_API_KEY), any time after that
+T=$(curl -s -H 'Content-Type: application/json' -d '{"email":"leyyo@example.com","password":"Foobar123!!"}' $EX/auth/login | jq -r .token)
+curl -s -H "Authorization: Bearer $T" "$EX/projects/$(curl -s -H "Authorization: Bearer $T" $EX/projects | jq -r '.[0].id')/tokens/default" | jq -r .id
+```
+### Ports
+- 35200: web UI and API (-> 8080 in the container; Exceptionless's own documents publish it as 5200)
+- `ly-exceptionless-elasticsearch`: none (9200 inside the stack only)
+### Urls
+- [127.0.0.1:35200](http://127.0.0.1:35200) -- web UI (sign in with the user below)
+- [127.0.0.1:35200/health](http://127.0.0.1:35200/health) -- health
+- [127.0.0.1:35200/api/v2/events](http://127.0.0.1:35200/api/v2/events) -- the events (`POST` with the API key of the project, `GET` with a user's token)
+### Environments
+- USERNAME: `leyyo@example.com` (the first user: the admin of the server)
+- PASSWORD: `Foobar123!!`
+- ORGANIZATION: `leyyo`
+- PROJECT: `leyyo-test`
+- API KEY: made by the server for the project (40 characters; the last command above prints it)
+### Env
+```dotenv
+# error-mono (@leyyo/error-exceptionless); the user's sign-in is read by its tests only
+ERROR_EXCEPTIONLESS_SERVER_URL=http://127.0.0.1:35200
+ERROR_EXCEPTIONLESS_API_KEY=<the API key of the project leyyo-test of ly-exceptionless>
+ERROR_EXCEPTIONLESS_USER_EMAIL=leyyo@example.com
+ERROR_EXCEPTIONLESS_USER_PASSWORD=Foobar123!!
+```
+### Notes
+- Exceptionless 8 (`exceptionless/app`: the API, the jobs and the web UI in one container), amd64, emulated on Apple silicon (heavy: start it alone, stop it after its tests). Queues, cache and messages are in memory; the event files in `ly-exceptionless-storage`.
+- Its Elasticsearch is `ly-exceptionless-elasticsearch` (`exceptionless/elasticsearch:8.19.22`, multi-arch, 512 MB heap, no host port, data in `ly-exceptionless-elasticsearch-data`); the `exceptionless` profile starts both. It is Exceptionless's own image, with the `mapper-size` plugin its event indices need: on [elasticsearch](#elasticsearch-elasticsearch915), which lacks the plugin, the server starts and then drops every event.
+- Not the all-in-one image `exceptionless/exceptionless`: it is amd64 only and the Elasticsearch inside it does not start under the emulation (`seccomp unavailable`).
+- The server makes its keys itself, so `Foobar123!!` can't be the API key; a user gets a new token at every sign-in, so the tests sign in with the e-mail and the password.
+### Warning
+- Needs a step once, after its first start (the commands marked "once" above); without it there is no user, no project and no API key. A new volume `ly-exceptionless-elasticsearch-data` makes a new API key: read it again (the last command) and put it into the projects' `.env`.
+
 ## fake-gcs (fsouza/fake-gcs-server:latest)
 ### Commands
 ```bash
@@ -1111,12 +1201,13 @@ docker compose -f test-containers/compose.yaml --profile localstack up -d
 docker compose -f test-containers/compose.yaml --profile localstack stop
 docker compose -f test-containers/compose.yaml logs -f ly-localstack
 docker exec -it ly-localstack awslocal sqs list-queues
+docker exec -it ly-localstack awslocal kms list-keys
 ```
 ### Ports
 - 34566: the AWS APIs (-> 4566 in the container)
 ### Urls
 - [127.0.0.1:34566/_localstack/health](http://127.0.0.1:34566/_localstack/health) -- health
-- [127.0.0.1:34566](http://127.0.0.1:34566) -- the AWS APIs (SNS, SQS)
+- [127.0.0.1:34566](http://127.0.0.1:34566) -- the AWS APIs (SNS, SQS, KMS)
 ### Environments
 - USERNAME (access key): any
 - PASSWORD (secret key): any
@@ -1133,9 +1224,11 @@ BROKER_AWS_REGION=us-east-1
 # QUEUE_AWS_ENDPOINT=http://127.0.0.1:34566
 ```
 ### Notes
-- SNS and SQS; queue URLs by path, with the host port. Any access key and secret.
+- SNS, SQS and KMS (`SERVICES`); queue URLs by path, with the host port. Any access key and secret.
+- KMS is there for protect-mono (`@leyyo/protect-aws`), which has no test against it yet: no project reads a KMS key of this server so far.
 ### Warning
-- The image may ask for an account: set `LOCALSTACK_AUTH_TOKEN` in `test-containers/.env`, or it does not start.
+- The image asks for an account (seen with 2026.10.6: without a token it stops at start with exit code 55, "License activation failed"): set `LOCALSTACK_AUTH_TOKEN` in `test-containers/.env`.
+- A container made before 2026-12-23 has `SERVICES: sns,sqs` and serves no KMS: make it again (`docker compose -f test-containers/compose.yaml --profile localstack up -d --force-recreate`).
 
 ## manticore (manticoresearch/manticore:latest)
 ### Commands
@@ -1334,6 +1427,7 @@ BUCKET_GRIDFS_DATABASE=leyyo_test
 ```
 ### Notes
 - A one-node replica set `rs0`; the health check initiates it on the first start.
+- [errbit](#errbit-errbiterrbitlatest) keeps its data here, in the database `errbit`.
 - 57017 lies in macOS's dynamic port range (49152–65535): if an outgoing connection holds it when the container starts, the start fails; start it again.
 
 ## mongo-atlas (mongodb/mongodb-atlas-local:8.0)
@@ -2216,6 +2310,38 @@ CACHE_UPSTASH_TOKEN=leyyo-upstash-token
 - `SRH_CONNECTION_STRING` holds the password of `ly-redis` as it is: SRH does not decode `%21`.
 ### Warning
 - Needs `ly-redis`: start the `redis` profile too, or every command fails with "Unable to connect to the Redis server".
+
+## vault (hashicorp/vault:2.2)
+### Commands
+```bash
+docker compose -f test-containers/compose.yaml --profile vault up -d
+docker compose -f test-containers/compose.yaml --profile vault stop
+docker compose -f test-containers/compose.yaml logs -f ly-vault
+docker exec -it ly-vault vault read transit/keys/leyyo
+```
+### Ports
+- 38201: HTTP API and web UI (-> 8200 in the container; 38200 is `ly-apm-server`'s)
+### Urls
+- [127.0.0.1:38201/ui](http://127.0.0.1:38201/ui) -- web UI (sign in with the token)
+- [127.0.0.1:38201/v1/sys/health](http://127.0.0.1:38201/v1/sys/health) -- health
+- [127.0.0.1:38201/v1/transit](http://127.0.0.1:38201/v1/transit) -- the transit engine (`X-Vault-Token`)
+### Environments
+- USERNAME: `<empty>` (token only)
+- PASSWORD (root token): `Foobar123!!`
+- TRANSIT MOUNT: `transit`
+- TRANSIT KEY: `leyyo` (`aes256-gcm96`)
+### Env
+```dotenv
+# protect-mono (@leyyo/protect-vault); read by its tests only, which make and delete transit keys of their own
+PROTECT_VAULT_URL=http://127.0.0.1:38201
+PROTECT_VAULT_TOKEN=Foobar123!!
+```
+### Notes
+- HashiCorp Vault 2.2 in dev mode: unsealed, plain HTTP, the root token fixed. Light (about 150 MB).
+- Every start enables the transit engine at `transit` and makes the key `leyyo`, so no one-time step is needed.
+- The image's `/vault/file` and `/vault/logs` are given `ly-vault-file` and `ly-vault-logs`, so no anonymous volume is created; dev mode writes nothing there.
+### Warning
+- In memory only: a restart starts empty, with a new key `leyyo`, and what the old one encrypted can't be opened any more.
 
 ## victoria-metrics (victoriametrics/victoria-metrics:latest)
 ### Commands
