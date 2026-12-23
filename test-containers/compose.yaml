@@ -267,6 +267,10 @@ services:
       - internal://ly-redpanda:9092,external://localhost:49092
       - --set
       - redpanda.auto_create_topics_enabled=false
+      # 1 000 instead of Seastar's 10 000: with the default the VM's fs.aio-max-nr (65 536) runs
+      # out beside the other servers, and SQL Server then crashes at start (exit 139).
+      - --max-networking-io-control-blocks
+      - '1000'
     tmpfs:
       - /var/lib/redpanda/data:rw,uid=101,gid=101
     ports:
