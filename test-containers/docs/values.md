@@ -40,6 +40,7 @@ Hand-written configs of the servers, mounted read-only from `config/<name>/`:
 | `config/twemproxy/nutcracker.conf` | `ly-twemproxy`: `ly-redis` twice, `redis_auth` |
 | `config/garage/garage.toml` | `ly-garage`: sqlite, replication 1, S3 on 3900, admin on 3903 |
 | `config/seaweedfs/s3.json` | `ly-seaweedfs`: the identity `leyyo` |
+| `config/confluent-registry/` | `ly-confluent-registry`: the sign-in module (`jaas.conf`) and the password file of `leyyo` |
 | `config/mosquitto/` | `ly-mosquitto`: `mosquitto.conf` and the password file of `leyyo` |
 | `config/ldap/user-configs/` | `ly-ldap`: the test users (all `Foobar123!!`) |
 | `config/elasticmq/elasticmq.conf` | `ly-elasticmq`: the host port in the queue URLs |

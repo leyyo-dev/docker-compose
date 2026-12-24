@@ -58,6 +58,7 @@ Verdaccio (the shared npm registry at `http://localhost:4873`, not a test server
 - [clickhouse](#clickhouse-clickhouseclickhouse-server258)
 - [cockroach](#cockroach-cockroachdbcockroachlatest)
 - [cosmos](#cosmos-mcrmicrosoftcomcosmosdblinuxazure-cosmos-emulatorvnext-preview)
+- [confluent-registry](#confluent-registry-confluentinccp-schema-registry841)
 - [couchbase](#couchbase-couchbaseserver803)
 - [couchdb](#couchdb-couchdb35)
 - [dgraph](#dgraph-dgraphstandalonelatest)
@@ -493,6 +494,38 @@ DOCUMENT_COSMOS_DATABASE=leyyo_test
 - NoSQL API, the Linux vnext preview (heavy: start it alone). The key is the emulator's fixed well-known key.
 ### Warning
 - The Cosmos SDK may follow the endpoint the emulator announces (port 8081, not the host port); if it does, turn endpoint discovery off in the client (`connectionPolicy.enableEndpointDiscovery: false`).
+
+## confluent-registry (confluentinc/cp-schema-registry:8.4.1)
+### Commands
+```bash
+docker compose -f test-containers/compose.yaml --profile kafka-test --profile confluent-registry up -d
+docker compose -f test-containers/compose.yaml --profile confluent-registry stop
+docker compose -f test-containers/compose.yaml logs -f ly-confluent-registry
+curl -u 'leyyo:Foobar123!!' http://127.0.0.1:38098/subjects
+docker exec ly-confluent-registry ls /usr/bin   # kafka-{avro,json-schema,protobuf}-console-{producer,consumer}
+```
+### Ports
+- 38098: REST API (-> 8081 in the container; 38081 is `ly-cosmos`'s)
+### Urls
+- [127.0.0.1:38098](http://127.0.0.1:38098/subjects) -- the Schema Registry API (`/subjects`, `/schemas/ids/{id}`, `/schemas/types`, `/compatibility`, `/config`)
+### Environments
+- USERNAME: `leyyo`
+- PASSWORD: `Foobar123!!`
+### Env
+```dotenv
+# broker-mono (@leyyo/broker-schema-registry); its tests make subjects of their own and delete them
+BROKER_SCHEMA_REGISTRY_URL=http://127.0.0.1:38098
+BROKER_SCHEMA_REGISTRY_USER=leyyo
+BROKER_SCHEMA_REGISTRY_PASSWORD='Foobar123!!'
+# the tests with Confluent's own serializers, whose command line tools are in the image
+BROKER_SCHEMA_REGISTRY_CONTAINER=ly-confluent-registry
+BROKER_KAFKA_BROKERS=localhost:39095
+```
+### Notes
+- Confluent's own registry beside `ly-schema-registry` (Apicurio): it answers what only Confluent has (`normalize`, `/schemas/ids/{id}/subjects`, `/schemas/types`) and signs in with HTTP Basic ([config/confluent-registry](config/confluent-registry)).
+- The compatibility of a subject is `BACKWARD` until it is set.
+- The schemas live in the topic `_schemas` of `ly-kafka-test`, which must run first; the image's one volume (`/etc/schema-registry/secrets`) holds nothing and is in memory.
+- Light (about 350 MB).
 
 ## couchbase (couchbase/server:8.0.3)
 ### Commands

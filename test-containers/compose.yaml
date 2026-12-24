@@ -1158,6 +1158,30 @@ services:
     ports:
       - 38089:8080
 
+  # Confluent Schema Registry 8.4, HTTP Basic authentication. It keeps its schemas in the topic
+  # _schemas of ly-kafka-test, so start both: --profile kafka-test --profile confluent-registry.
+  # host:      http://127.0.0.1:38098  (leyyo / Foobar123!!; 38081 is ly-cosmos's)
+  # container: http://ly-confluent-registry:8081
+  ly-confluent-registry:
+    image: confluentinc/cp-schema-registry:8.4.1
+    container_name: ly-confluent-registry
+    profiles: [confluent-registry]
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: ly-confluent-registry
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: ly-kafka-test:9092
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: 1
+      SCHEMA_REGISTRY_AUTHENTICATION_METHOD: BASIC
+      SCHEMA_REGISTRY_AUTHENTICATION_ROLES: admin
+      SCHEMA_REGISTRY_AUTHENTICATION_REALM: SchemaRegistry
+      SCHEMA_REGISTRY_OPTS: -Djava.security.auth.login.config=/etc/schema-registry/leyyo/jaas.conf
+    ports:
+      - 38098:8081
+    volumes:
+      - ./config/confluent-registry:/etc/schema-registry/leyyo:ro
+    tmpfs:
+      - /etc/schema-registry/secrets
+
   # NATS 2 with JetStream, no authentication.
   # host:      127.0.0.1:44222  monitoring http://localhost:38222
   ly-nats:
