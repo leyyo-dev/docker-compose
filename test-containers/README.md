@@ -1,6 +1,6 @@
 # test-containers
 
-The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use only these `ly-*` containers; a server missing here is added here first (docs/development.md), then used. 80 servers, 82 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and `ly-exceptionless-elasticsearch` to [exceptionless](#exceptionless-exceptionlessapplatest); they have no section of their own.
+The leyyo catalog of test containers: every server that a leyyo project runs or tests against, as a service of [compose.yaml](compose.yaml), one section per server below with its commands, ports, addresses and the env values a project needs. Leyyo projects use only these `ly-*` containers; a server missing here is added here first (docs/development.md), then used. 81 servers, 83 services: `ly-milvus-etcd` belongs to [milvus](#milvus-milvusdbmilvuslatest) and `ly-exceptionless-elasticsearch` to [exceptionless](#exceptionless-exceptionlessapplatest); they have no section of their own.
 
 [docs/values.md](docs/values.md) · [docs/development.md](docs/development.md)
 
@@ -110,6 +110,7 @@ Verdaccio (the shared npm registry at `http://localhost:4873`, not a test server
 - [redis](#redis-redis8)
 - [redis-cluster](#redis-cluster-grokzenredis-cluster7010)
 - [redis-insight](#redis-insight-redisredisinsightlatest)
+- [redis-sentinel](#redis-sentinel-redis8)
 - [redpanda](#redpanda-redpandadataredpandav2627)
 - [schema-registry](#schema-registry-apicurioapicurio-registry34)
 - [scylla](#scylla-scylladbscylla62)
@@ -2028,6 +2029,46 @@ docker compose -f test-containers/compose.yaml logs -f ly-redis-insight
 ### Notes
 - A tool for the developer; no project reads its keys.
 - Connected to `ly-redis`, or to the Redis of `RI_REDIS_HOST` in `test-containers/.env`.
+
+## redis-sentinel (redis:8)
+### Commands
+```bash
+docker compose -f test-containers/compose.yaml --profile redis-sentinel up -d
+docker compose -f test-containers/compose.yaml --profile redis-sentinel stop
+docker compose -f test-containers/compose.yaml logs -f ly-redis-sentinel
+docker exec -it ly-redis-sentinel redis-cli -p 56379 --pass 'Foobar123!!' sentinel get-master-addr-by-name mymaster   # which server is the primary
+docker exec -it ly-redis-sentinel redis-cli -p 56379 --pass 'Foobar123!!' sentinel failover mymaster                  # a planned failover
+docker exec -it ly-redis-sentinel redis-cli -p 36380 --user leyyo --pass 'Foobar123!!' shutdown nosave now force      # an unplanned one, when 36380 is the primary
+```
+### Ports
+- 36380: Redis, the primary at the start (-> 36380 in the container)
+- 36381: Redis, its replica at the start (-> 36381 in the container)
+- 56379: sentinel 1 (-> 56379 in the container)
+- 56380: sentinel 2 (-> 56380 in the container)
+- 56381: sentinel 3 (-> 56381 in the container)
+### Urls
+- [127.0.0.1:56379](http://127.0.0.1:56379), [127.0.0.1:56380](http://127.0.0.1:56380), [127.0.0.1:56381](http://127.0.0.1:56381) -- the sentinels (RESP over TCP, no web UI)
+- [127.0.0.1:36380](http://127.0.0.1:36380), [127.0.0.1:36381](http://127.0.0.1:36381) -- the two servers (RESP over TCP, no web UI): `redis://leyyo:Foobar123!!@127.0.0.1:36380`
+### Environments
+- USERNAME: `leyyo` (the servers; the sentinels have no user)
+- PASSWORD: `Foobar123!!` (the servers, their default user and the sentinels)
+- MASTER NAME: `mymaster`
+### Env
+```dotenv
+# mqtt-mono (the clustered broker of @leyyo/mqtt-aedes-redis over a failover); the URL gives the user and the password
+CACHE_IOREDIS_SENTINEL_URL=redis://leyyo:Foobar123!!@127.0.0.1:36380
+CACHE_IOREDIS_SENTINELS=127.0.0.1:56379,127.0.0.1:56380,127.0.0.1:56381
+CACHE_IOREDIS_SENTINEL_NAME=mymaster
+```
+### Notes
+- A primary, a replica and three sentinels (quorum 2) in one container (`config/redis-sentinel/start.sh`), at most 256 MB. In memory only: every start builds a fresh, empty set with 36380 as the primary.
+- One container, because the sentinels tell a client the address they use themselves: every process listens inside on its host port and announces `127.0.0.1`, so the address is right on the host and in the container, also after a failover, and a client needs no `natMap`.
+- The sentinels take a server for lost after 2 seconds without an answer. An ended server is started again when the sentinels have promoted the other one, as its replica; an ended sentinel after a second.
+- After `sentinel failover` the old primary stays writable for about ten seconds, until the sentinels make it a replica; a client that does not listen to the sentinels loses what it writes there.
+- 56379–56381 fall in macOS's dynamic range (49152–65535): when a start fails with "address already in use", a program of the Mac has the port for the moment.
+### Warning
+- Only for clients on the host: another container of the stack would be told `127.0.0.1`, which is itself.
+- A test that fails the primary over disturbs every other user of the container; run one such suite at a time.
 
 ## redpanda (redpandadata/redpanda:v26.2.7)
 ### Commands

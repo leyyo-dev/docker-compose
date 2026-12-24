@@ -36,6 +36,7 @@ Hand-written configs of the servers, mounted read-only from `config/<name>/`:
 | File | Used by |
 | --- | --- |
 | `config/redis-cluster/redis-cluster.tmpl` | `ly-redis-cluster`: the node template, AOF and RDB off |
+| `config/redis-sentinel/start.sh` | `ly-redis-sentinel`: starts the two servers and the three sentinels, and starts an ended one again |
 | `config/twemproxy/nutcracker.conf` | `ly-twemproxy`: `ly-redis` twice, `redis_auth` |
 | `config/garage/garage.toml` | `ly-garage`: sqlite, replication 1, S3 on 3900, admin on 3903 |
 | `config/seaweedfs/s3.json` | `ly-seaweedfs`: the identity `leyyo` |

@@ -11,7 +11,7 @@
 # Ports: the host port is the server's usual port plus 30000 (`ly-postgres` 5432 -> 35432), so
 #   they never collide with a server on its usual port nor with the local ports of applications.
 #   One exception: ly-weaviate's gRPC port, 50051 + 30000 is past 65535, is 30051. A container port that the server announces to its
-#   clients (Kafka, Redpanda, the Redis cluster, FTP's passive ports, Couchbase, Neo4j) is told
+#   clients (Kafka, Redpanda, the Redis cluster and sentinels, FTP's passive ports, Couchbase, Neo4j) is told
 #   the new host port.
 # Users: `leyyo` wherever a user can be set (a fixed user of the image stays: sa, neo4j, root,
 #   SYS, SYSTEM). Every password that can be set is `Foobar123!!` (in a shell 'Foobar123!!', in
@@ -148,6 +148,37 @@ services:
       - 47000-47005:47000-47005
     volumes:
       - ./config/redis-cluster/redis-cluster.tmpl:/redis-conf/redis-cluster.tmpl:ro
+
+  # A primary, a replica and three sentinels (quorum 2, master name `mymaster`) in one container,
+  # in memory only: every start builds a fresh, empty set. The processes listen on and announce
+  # the host ports (127.0.0.1), so only a client on the host can use it.
+  # host:      sentinels 127.0.0.1:56379, 56380, 56381 (password Foobar123!!, no user)
+  #            servers   127.0.0.1:36380, 36381        (leyyo / Foobar123!!)
+  ly-redis-sentinel:
+    image: redis:8
+    container_name: ly-redis-sentinel
+    profiles: [redis-sentinel]
+    mem_limit: 256m
+    init: true
+    entrypoint: [/bin/bash, /start.sh]
+    environment:
+      REDIS_USER: leyyo
+      REDIS_PASSWORD: 'Foobar123!!'
+      MASTER_NAME: mymaster
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli -p 56379 sentinel ckquorum "$$MASTER_NAME" | grep -q ^OK
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    tmpfs:
+      - /data
+    ports:
+      - 36380-36381:36380-36381
+      - 56379-56381:56379-56381
+    volumes:
+      - ./config/redis-sentinel/start.sh:/start.sh:ro
 
   # Twemproxy in front of ly-redis (two shards, one server); start ly-redis too.
   # host:      redis://:Foobar123!!@127.0.0.1:52121  (password only: Twemproxy takes no user name)
