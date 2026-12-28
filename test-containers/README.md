@@ -1159,7 +1159,7 @@ docker compose -f test-containers/compose.yaml logs -f ly-kibana
 - PASSWORD: `<empty>`
 ### Env
 ```dotenv
-# nest-vs-leyyo-mono (the log topics): where the screenshots of a log search are taken
+# vs-nest-mono (the log topics): where the screenshots of a log search are taken
 KIBANA_URL=http://localhost:35601
 ```
 ### Notes
