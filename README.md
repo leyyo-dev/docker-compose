@@ -20,6 +20,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Docker Compose services for developing and testing Leyyo projects._
+
 🟩 leyyo
 🟩 docker
 🟩 docker-compose
