@@ -8,6 +8,7 @@
 #   has a profile with its own name (`ly-postgres` -> `postgres`), so a project starts only what
 #   it needs:
 #   docker compose -f test-containers/compose.yaml --profile postgres up -d
+#   Only resources stand in this file; services go into the project `leyyo-services` (../README.md).
 # Ports: the host port is the server's usual port plus 30000 (`ly-postgres` 5432 -> 35432), so
 #   they never collide with a server on its usual port nor with the local ports of applications.
 #   One exception: ly-weaviate's gRPC port, 50051 + 30000 is past 65535, is 30051. A container port that the server announces to its
